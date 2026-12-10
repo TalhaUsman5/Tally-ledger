@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.env
+*.tsbuildinfo
+notes/
+
+# Local tooling and stale build output
+.claude/
+web/web/
+mobile/LICENSE
+mobile/AGENTS.md
+web/AGENTS.md

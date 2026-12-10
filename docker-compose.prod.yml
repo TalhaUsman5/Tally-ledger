@@ -1,0 +1,82 @@
+# Production-shaped stack: the same images a host would run, wired together.
+#   JWT_SECRET=$(openssl rand -hex 32) LEDGER_API_KEY=sk_... docker compose -f docker-compose.prod.yml up --build
+# Postgres and Redis here are for trying it out; in production use managed
+# services and point DATABASE_URL / REDIS_URL at them.
+
+x-api-env: &api-env
+  NODE_ENV: production
+  DATABASE_URL: postgres://ledger:${POSTGRES_PASSWORD:-ledger}@postgres:5432/ledger
+  REDIS_URL: redis://redis:6379/0
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET to 32+ random characters}
+  PAYSTACK_MODE: ${PAYSTACK_MODE:-fake}
+  PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+  # A public demo runs the fake provider on purpose; a real deployment sets PAYSTACK_MODE=live.
+  ALLOW_FAKE_PAYSTACK: ${ALLOW_FAKE_PAYSTACK:-true}
+  PUSH_MODE: ${PUSH_MODE:-expo}
+  EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
+  # The web server is the only proxy in front of the API in this stack.
+  TRUST_PROXY: ${TRUST_PROXY:-1}
+  CORS_ORIGINS: ${CORS_ORIGINS:-}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ledger}
+      POSTGRES_DB: ledger
+    volumes:
+      - pgdata-prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledger -d ledger"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+
+  # Release step: runs once, and the API starts only after it succeeds.
+  migrate:
+    build: .
+    command: ["node", "dist/migrate-cli.js"]
+    environment: *api-env
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Optional demo data: --profile demo run --rm seed (once, after `up`).
+  seed:
+    profiles: ["demo"]
+    build: { context: ., target: tools }
+    environment: *api-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  api:
+    build: .
+    environment: *api-env
+    ports:
+      - "${API_PORT:-3000}:3000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    environment:
+      LEDGER_API_URL: http://api:3000
+      LEDGER_API_KEY: ${LEDGER_API_KEY:-}
+      LEDGER_DEV_TOOLS: ${LEDGER_DEV_TOOLS:-true}
+    ports:
+      - "${WEB_PORT:-3001}:3001"
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  pgdata-prod: {}

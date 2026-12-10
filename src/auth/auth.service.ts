@@ -1,0 +1,206 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { jwtVerify, SignJWT } from 'jose';
+import { AppError, Errors } from '../common/errors.js';
+import { sha256 } from '../common/hash.js';
+import { type AppConfig, CONFIG } from '../config.js';
+import { Database, type Sql } from '../db/database.js';
+import { DUMMY_HASH, hashPassword, verifyPassword } from './passwords.js';
+import { RateLimiter } from './rate-limiter.js';
+
+import type { Role } from '../common/http.js';
+
+export type { Role };
+export const ROLES: readonly Role[] = ['vendor', 'ops', 'admin'];
+
+export interface AccessClaims {
+  sub: string; // user id
+  tid: string; // tenant id
+  role: Role;
+  vid: string | null; // vendor id, for role=vendor
+}
+
+export interface TokenPair {
+  accessToken: string;
+  accessTokenExpiresAt: string;
+  refreshToken: string;
+  refreshTokenExpiresAt: string;
+  tokenType: 'Bearer';
+}
+
+interface UserRow {
+  id: string;
+  tenant_id: string;
+  email: string;
+  password_hash: string;
+  role: Role;
+  vendor_id: string | null;
+  disabled_at: Date | null;
+}
+
+const ISSUER = 'idempotent-ledger';
+const AUDIENCE = 'ledger-api';
+
+// Failed-login limits. Per email stops guessing one account's password; per IP
+// stops spraying one password across many accounts.
+/**
+ * Rotation races: a browser fires parallel requests, or a phone retries after a
+ * lost response, all carrying the token that was just rotated. Inside this
+ * window the old token gets another pair in the same family instead of
+ * tripping theft detection (Auth0's "reuse interval"). Past it, reuse revokes
+ * the family.
+ */
+const REUSE_GRACE_MS = 30_000;
+const LOGIN_PER_EMAIL = { max: 5, windowSeconds: 15 * 60 };
+const LOGIN_PER_IP = { max: 30, windowSeconds: 15 * 60 };
+
+/**
+ * Access tokens: short-lived (15 min) HS256 JWTs, verified without a database
+ * round trip for the signature. The guard still loads the user, so disabling
+ * an account takes effect on the next request rather than at token expiry.
+ *
+ * Refresh tokens: opaque, random, stored as a SHA-256, rotated on every use.
+ * Reusing a rotated token revokes the whole family (the sign-in), because it
+ * means two parties hold the same token and one of them is not the user.
+ */
+@Injectable()
+export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+  private readonly key: Uint8Array;
+
+  constructor(
+    @Inject(CONFIG) private readonly config: AppConfig,
+    @Inject(Database) private readonly db: Database,
+    @Inject(RateLimiter) private readonly limiter: RateLimiter,
+  ) {
+    this.key = new TextEncoder().encode(config.jwtSecret);
+  }
+
+  async createUser(
+    tenantId: string,
+    input: { email: string; password: string; role: Role; vendorId?: string | null },
+  ): Promise<{ id: string; email: string; role: Role; vendorId: string | null }> {
+    const email = input.email.trim().toLowerCase();
+    if (input.role === 'vendor' && !input.vendorId) throw Errors.validation('vendorId is required for role vendor');
+    if (input.role !== 'vendor' && input.vendorId) throw Errors.validation('Only vendor users belong to a vendor');
+    if (input.vendorId) {
+      const vendor = await this.db.sql.maybeOne(`SELECT 1 FROM vendors WHERE tenant_id = $1 AND id = $2`, [tenantId, input.vendorId]);
+      if (!vendor) throw Errors.notFound('Vendor');
+    }
+    const row = await this.db.sql.maybeOne<{ id: string }>(
+      `INSERT INTO users (tenant_id, email, password_hash, role, vendor_id) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (email) DO NOTHING RETURNING id`,
+      [tenantId, email, await hashPassword(input.password), input.role, input.vendorId ?? null],
+    );
+    if (!row) throw new AppError(409, 'email_taken', 'A user with this email already exists');
+    return { id: row.id, email, role: input.role, vendorId: input.vendorId ?? null };
+  }
+
+  async login(emailInput: string, password: string, ctx: { ip: string; device?: string }): Promise<TokenPair> {
+    const email = emailInput.trim().toLowerCase();
+    await this.limiter.hit({ key: `login:email:${email}`, ...LOGIN_PER_EMAIL }, { key: `login:ip:${ctx.ip}`, ...LOGIN_PER_IP });
+
+    const user = await this.db.sql.maybeOne<UserRow>(`SELECT * FROM users WHERE email = $1`, [email]);
+    // Always run scrypt, so unknown emails take as long as wrong passwords.
+    const ok = await verifyPassword(password, user?.password_hash ?? DUMMY_HASH);
+    if (!user || !ok || user.disabled_at) {
+      throw Errors.unauthorized('Email or password is incorrect', 'invalid_credentials');
+    }
+    await this.limiter.reset(`login:email:${email}`);
+    return this.db.tx((sql) => this.issue(sql, user, randomUUID(), ctx.device));
+  }
+
+  /** Rotates a refresh token. Reuse of a rotated token revokes the sign-in. */
+  async refresh(refreshToken: string): Promise<TokenPair> {
+    const outcome = await this.db.tx(async (sql) => {
+      const row = await sql.maybeOne<{
+        id: string;
+        family_id: string;
+        expires_at: Date;
+        revoked_at: Date | null;
+        device: string | null;
+        user_id: string;
+        replaced_by: string | null;
+      }>(`SELECT * FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE`, [sha256(refreshToken)]);
+      if (!row) return { error: 'invalid' as const };
+      if (row.expires_at.getTime() <= Date.now()) return { error: 'invalid' as const };
+      const user = await sql.one<UserRow>(`SELECT * FROM users WHERE id = $1`, [row.user_id]);
+      if (user.disabled_at) return { error: 'invalid' as const };
+      if (row.revoked_at) {
+        // Signed out (revoked without a successor): just invalid, not a theft signal.
+        if (!row.replaced_by) return { error: 'invalid' as const };
+        const inGrace = Date.now() - row.revoked_at.getTime() < REUSE_GRACE_MS;
+        const familyLive =
+          inGrace &&
+          (await sql.maybeOne(`SELECT 1 FROM refresh_tokens WHERE family_id = $1 AND revoked_at IS NULL AND expires_at > now() LIMIT 1`, [
+            row.family_id,
+          ]));
+        if (familyLive) return { pair: await this.issue(sql, user, row.family_id, row.device ?? undefined) };
+        await sql.exec(`UPDATE refresh_tokens SET revoked_at = now() WHERE family_id = $1 AND revoked_at IS NULL`, [row.family_id]);
+        return { error: 'reused' as const, userId: row.user_id };
+      }
+      const pair = await this.issue(sql, user, row.family_id, row.device ?? undefined);
+      await sql.exec(
+        `UPDATE refresh_tokens SET revoked_at = now(), replaced_by = (SELECT id FROM refresh_tokens WHERE token_hash = $2) WHERE id = $1`,
+        [row.id, sha256(pair.refreshToken)],
+      );
+      return { pair };
+    });
+    if ('pair' in outcome && outcome.pair) return outcome.pair;
+    if (outcome.error === 'reused') {
+      // Committed above: the family stays revoked even though this request fails.
+      this.logger.warn(`refresh token reuse for user ${outcome.userId}; sign-in revoked`);
+      throw Errors.unauthorized('This session was ended for your security. Please sign in again.', 'refresh_token_reused');
+    }
+    throw Errors.unauthorized('Session expired. Please sign in again.', 'invalid_refresh_token');
+  }
+
+  /** Ends one sign-in (the token's family). Unknown tokens are ignored. */
+  async logout(refreshToken: string): Promise<void> {
+    await this.db.sql.exec(
+      `UPDATE refresh_tokens SET revoked_at = now()
+       WHERE family_id = (SELECT family_id FROM refresh_tokens WHERE token_hash = $1) AND revoked_at IS NULL`,
+      [sha256(refreshToken)],
+    );
+  }
+
+  async verifyAccessToken(token: string): Promise<AccessClaims> {
+    try {
+      const { payload } = await jwtVerify(token, this.key, { issuer: ISSUER, audience: AUDIENCE, algorithms: ['HS256'] });
+      const { sub, tid, role, vid } = payload as Partial<AccessClaims>;
+      if (typeof sub !== 'string' || typeof tid !== 'string' || !ROLES.includes(role as Role)) throw new Error('bad claims');
+      return { sub, tid, role: role as Role, vid: typeof vid === 'string' ? vid : null };
+    } catch {
+      throw Errors.unauthorized('Access token is invalid or expired', 'invalid_token');
+    }
+  }
+
+  private async issue(sql: Sql, user: UserRow, familyId: string, device?: string): Promise<TokenPair> {
+    const now = Math.floor(Date.now() / 1000);
+    const accessExp = now + this.config.accessTokenTtlSeconds;
+    const claims: Omit<AccessClaims, 'sub'> = { tid: user.tenant_id, role: user.role, vid: user.vendor_id };
+    const accessToken = await new SignJWT(claims)
+      .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+      .setSubject(user.id)
+      .setIssuer(ISSUER)
+      .setAudience(AUDIENCE)
+      .setIssuedAt(now)
+      .setExpirationTime(accessExp)
+      .setJti(randomUUID())
+      .sign(this.key);
+
+    const refreshToken = randomBytes(32).toString('base64url');
+    const refreshExp = new Date(Date.now() + this.config.refreshTokenTtlSeconds * 1000);
+    await sql.exec(
+      `INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at, device) VALUES ($1, $2, $3, $4, $5)`,
+      [user.id, familyId, sha256(refreshToken), refreshExp, device?.slice(0, 200) ?? null],
+    );
+    return {
+      accessToken,
+      accessTokenExpiresAt: new Date(accessExp * 1000).toISOString(),
+      refreshToken,
+      refreshTokenExpiresAt: refreshExp.toISOString(),
+      tokenType: 'Bearer',
+    };
+  }
+}

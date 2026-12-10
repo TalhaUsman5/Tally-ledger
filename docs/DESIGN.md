@@ -1,0 +1,284 @@
+# Design: an idempotent, multi-currency double-entry ledger
+
+This service is the money core of a multi-vendor marketplace. Buyers pay through Paystack, funds sit in escrow until delivery, vendors earn into a refund window, then withdraw to their bank. Every kobo is accounted for with double entry, and nothing moves twice, however often a client, a webhook or a worker retries.
+
+- [1. Principles](#1-principles)
+- [2. Chart of accounts](#2-chart-of-accounts)
+- [3. Money flows as journal entries](#3-money-flows-as-journal-entries)
+- [4. Schema and database-enforced invariants](#4-schema-and-database-enforced-invariants)
+- [5. Posting algorithm and concurrency](#5-posting-algorithm-and-concurrency)
+- [6. Idempotency, in three layers](#6-idempotency-in-three-layers)
+- [7. Paystack integration](#7-paystack-integration)
+- [8. Escrow, refund window and refunds](#8-escrow-refund-window-and-refunds)
+- [9. Multi-currency and FX](#9-multi-currency-and-fx)
+- [10. Reconciliation](#10-reconciliation)
+- [11. Trade-offs and alternatives considered](#11-trade-offs-and-alternatives-considered)
+- [12. Production hardening not done here](#12-production-hardening-not-done-here)
+- [13. Vendor dashboard (`web/`)](#13-vendor-dashboard-web)
+- [14. Users, auth and roles](#14-users-auth-and-roles)
+- [15. Rate limiting with Redis](#15-rate-limiting-with-redis)
+- [16. Notifications](#16-notifications)
+- [17. Mobile app (`mobile/`)](#17-mobile-app-mobile)
+- [18. Deployment and CI](#18-deployment-and-ci)
+
+Individual decisions, with their costs, are recorded as ADRs in [docs/adr/](adr/).
+
+## 1. Principles
+
+1. **Postgres is the single source of truth.** No money state lives in Redis, in memory or with the provider alone.
+2. **The ledger is append-only.** Mistakes are corrected with reversing entries; history is never edited.
+3. **Money is `bigint` minor units.** No floats from the HTTP body (amounts are strings) through to the database (`BIGINT`). Every division states its rounding.
+4. **The database enforces the invariants itself.** Application checks give good error messages; constraints and triggers make bad states impossible to commit, whoever writes the SQL.
+5. **Every money movement has a deterministic idempotency key** derived from the business event, unique-indexed and written in the same transaction as the postings.
+6. **Never call an external service inside a database transaction**, and never treat "I don't know" (a timeout) as "it failed".
+
+## 2. Chart of accounts
+
+Accounts are per tenant and per currency. A journal can only balance within one currency.
+
+| Account | Type | Balance mode | Purpose |
+|---|---|---|---|
+| `escrow:order:{id}` | liability | eager, ≥ 0 | Buyer money held for one order |
+| `vendor:{id}:pending` | liability | eager, ≥ 0 | Vendor earnings inside the refund window |
+| `vendor:{id}:available` | liability | eager, ≥ 0 | Withdrawable vendor money |
+| `system:paystack_balance` | asset | lazy | Money Paystack holds for us |
+| `system:paystack_fees` | expense | lazy | Processing fees on charges |
+| `system:commission_revenue` | revenue | lazy | Marketplace commission |
+| `system:clearing:withdrawals` | liability | lazy | Vendor money in flight to a bank |
+| `system:clearing:refunds` | liability | lazy | Buyer money in flight back to a card |
+| `system:fx_trading` | equity | lazy | Platform position per currency from conversions |
+| `ext:*` | any | eager | Caller-defined accounts for the generic journal API |
+
+**Wallets are liabilities.** A vendor's balance is money the platform owes them.
+
+**Sign convention:** one signed `amount` column, `+` = debit, `−` = credit. A journal balances when `SUM(amount) = 0` per currency. The balance shown to users is in the account's normal direction (`+1` for asset/expense, `−1` otherwise).
+
+**Eager vs lazy.** Eager accounts keep a balance row that is row-locked and updated on every posting; that is what makes the `balance ≥ 0` check race-free. System accounts are touched by nearly every transaction: locking them would serialize the whole platform on one row. They are lazy instead: no balance row, no lock, balance = `SUM(postings)`. They never need an overdraft check (a `CHECK` makes `lazy ⇒ allow_negative`).
+
+## 3. Money flows as journal entries
+
+Worked example: a ₦25,000 order, 10% commission, Paystack fee ₦375, a ₦5,000 refund inside the window, then a ₦10,000 withdrawal. This is exactly what `npm run demo` does.
+
+| # | Event (journal key) | Debit | Credit |
+|---|---|---|---|
+| 1 | Charge verified (`charge:{ref}`) | paystack_balance 24,625 · paystack_fees 375 | escrow:order 25,000 |
+| 2 | Order fulfilled (`settle:{order}`) | escrow:order 25,000 | vendor:pending 22,500 · commission 2,500 |
+| 3 | Refund in window (`refund:{id}:hold`) | vendor:pending 4,500 · commission 500 | clearing:refunds 5,000 |
+| 4 | Refund processed (`refund:{id}:complete`) | clearing:refunds 5,000 | paystack_balance 5,000 |
+| 5 | Window ends (`payout_release:{hold}`) | vendor:pending 18,000 | vendor:available 18,000 |
+| 6 | Withdrawal held (`withdrawal:{id}:hold`) | vendor:available 10,000 | clearing:withdrawals 10,000 |
+| 7 | Transfer succeeded (`withdrawal:{id}:complete`) | clearing:withdrawals 10,000 | paystack_balance 10,000 |
+| 7′ | …or transfer failed (`withdrawal:{id}:release`) | *exact reversal of 6* | |
+| 8 | FX NGN→USD (`fx:{quote}`) | vendor:available(NGN) · fx_trading(USD) | fx_trading(NGN) · vendor:available(USD) |
+
+Every intermediate state is a real balance in a real account. There is no mutable "status" column standing in for money. "How much is in flight to banks right now?" is the balance of `clearing:withdrawals`.
+
+## 4. Schema and database-enforced invariants
+
+See [`migrations/001_ledger_core.sql`](../migrations/001_ledger_core.sql).
+
+| Invariant | Enforced by |
+|---|---|
+| Every journal sums to zero per currency, with ≥ 2 legs | `DEFERRABLE INITIALLY DEFERRED` constraint trigger, checked at `COMMIT` |
+| A posting's currency equals its account's currency | Composite FK `(account_id, currency) → accounts(id, currency)` |
+| Postings and journals cannot be updated, deleted or truncated | Row and statement triggers (and, in production, a DB role without those grants) |
+| Postings can't be appended to an old journal later | `BEFORE INSERT` trigger: the journal's `created_txid` must equal `txid_current()` |
+| A journal's accounts all belong to its tenant | Same trigger |
+| Guarded accounts never go negative | `CHECK (allow_negative OR balance >= 0)` on `account_balances` |
+| Each eager account's postings are numbered 1..n with no gaps | `UNIQUE (account_id, account_version)` |
+| A journal is reversed at most once | Partial unique index on `reverses_id` |
+| A money movement happens once per business event | `UNIQUE (tenant_id, idempotency_key)` on `journal_entries` |
+
+`test/ledger.spec.ts` bypasses the service and writes raw SQL to prove each of these holds on its own.
+
+## 5. Posting algorithm and concurrency
+
+`LedgerService.post(sql, input)` always runs **inside the caller's transaction**, so the journal commits atomically with the business change that caused it (order → paid, withdrawal row created, quote marked used).
+
+1. Validate: ≥ 2 non-zero lines, accounts exist in this tenant, balanced per currency.
+2. `INSERT … ON CONFLICT (tenant_id, idempotency_key) DO NOTHING`. If the key exists, compare the request hash: same → return the original journal (replay); different → `422 idempotency_key_reused`. A concurrent transaction with the same key makes this insert **wait on the unique index** until the first commits or rolls back, so same-key requests run one after another without any extra lock.
+3. `SELECT … FROM account_balances WHERE account_id = ANY($1) ORDER BY account_id FOR UPDATE`. Locking in a fixed order means two journals over the same accounts can't deadlock.
+4. Apply lines in memory, check floors, then insert all postings with one `unnest` statement and update all balances with one `UPDATE … FROM unnest`. About five statements however many legs, so locks are held for as short a time as possible.
+5. Insert an outbox row in the same transaction.
+
+**Isolation level: READ COMMITTED plus explicit row locks.** The only invariant that depends on concurrent state is the floor on a balance, and the row lock protects exactly that. SERIALIZABLE would also be correct, but under contention it trades explicit waits for serialization failures and retry storms. `Database.tx` still retries `40001`/`40P01` with jitter as a safety net.
+
+**Proven by tests:** 50 concurrent ₦100 debits against ₦1,000 → exactly 10 succeed and the version chain is 1..11; 40 opposite-direction transfers → no deadlocks; a property-based test runs random concurrent transfers and checks the invariants after each run.
+
+## 6. Idempotency, in three layers
+
+| Layer | Key | What it protects against | Where |
+|---|---|---|---|
+| HTTP | `Idempotency-Key` header, per tenant | Client retries, double taps, network retries | `IdempotencyInterceptor`, `idempotency_requests` |
+| Domain / ledger | Derived from the business event: `charge:{ref}`, `settle:{order}`, `withdrawal:{id}:hold`, `fx:{quote}` | Webhook redelivery, worker retries, crashes, bugs | `journal_entries` unique index; `UNIQUE (tenant_id, idempotency_key)` on orders/refunds/withdrawals |
+| Provider | Withdrawal id as the Paystack transfer `reference` | Our own retry after a timeout | Paystack rejects duplicate transfer references |
+
+**HTTP behaviour (the Stripe pattern):**
+
+- new key → run the handler and store the response;
+- same key and body → replay the stored response (header `Idempotent-Replayed: true`);
+- same key, different body → `422`;
+- same key still running → `409`;
+- a stale lock (crashed request) → take it over;
+- 4xx responses are stored, because they are the answer for that request;
+- 5xx responses release the key so the client can retry.
+
+**The HTTP layer is not what stops double spending; the ledger key is.** The HTTP table cannot commit in the same transaction as every downstream write, especially when a provider call sits in the middle. So every step below it is idempotent on its own deterministic key. If the HTTP record were lost, a retry would still post nothing twice.
+
+**Why not Redis for idempotency?** Redis can't take part in the Postgres transaction. "Key saved, write failed" or "write committed, key lost" is exactly the window being closed. Redis is a good fit for rate limits, FX rate caching and a job queue, not for this.
+
+## 7. Paystack integration
+
+**Webhooks** (`WebhooksService`):
+
+1. Verify `x-paystack-signature` = HMAC-SHA512(raw body, secret key) with `timingSafeEqual`. The raw body is captured by Nest's `rawBody` option, because re-serialized JSON wouldn't match the signature.
+2. `INSERT … ON CONFLICT DO NOTHING` into `webhook_events` (dedupe on `event:data.id`), then return `200` immediately.
+3. A worker claims events with a lease (`FOR UPDATE SKIP LOCKED`, `locked_until`) and exponential backoff.
+4. **Handlers never trust the webhook body.** `charge.success` calls `GET /transaction/verify/:reference` and checks status, amount and currency against the order before crediting escrow. A mismatch becomes a reconciliation exception, not a credit.
+5. Transfer events trigger `syncFromProvider`, which applies whatever Paystack reports *now*. A late `transfer.success` after a `reversed` can't move a transfer backwards.
+
+**Withdrawal state machine:**
+
+```mermaid
+stateDiagram-v2
+  [*] --> funds_held: hold journal (fails here if insufficient)
+  funds_held --> transfer_pending: Paystack accepted
+  funds_held --> failed: definite rejection (verify finds nothing) / hold reversed
+  funds_held --> unknown: timeout / 5xx
+  unknown --> transfer_pending: verify says pending, or resubmitted (same reference)
+  unknown --> completed: verify says success
+  transfer_pending --> completed: success
+  transfer_pending --> failed: failed / hold reversed
+  transfer_pending --> reversed: reversed / hold reversed
+  completed --> reversed: bank returned funds / vendor re-credited
+```
+
+The hold is released **only on a definite failure**. On a timeout the money stays in `clearing:withdrawals` until `verifyTransfer` gives an answer. If Paystack has never seen the reference, resubmitting is safe because the reference is unique.
+
+**Refunds are different on purpose.** Paystack's refund API accepts no client reference, so a timed-out refund request **cannot** be safely retried. It might refund twice. The refund goes to `needs_review`, a `recon_exceptions` row is written, and the payout for that order stays blocked until a human resolves it.
+
+**Assumptions to check against Paystack's current docs before going live:** the exact fields in refund webhook payloads (the code matches on `data.id` and also polls `GET /refund/:id`), and the error text for a duplicate transfer reference (the code doesn't depend on it: any rejection is double-checked with `verifyTransfer` before funds are released).
+
+## 8. Escrow, refund window and refunds
+
+```mermaid
+stateDiagram-v2
+  [*] --> awaiting_payment
+  awaiting_payment --> paid: charge verified / escrow credited
+  paid --> paid: refund from escrow
+  paid --> settled: fulfil / escrow → vendor:pending + commission, payout hold created
+  settled --> settled: refund in window / claw back pro rata
+  settled --> [*]: release_at passed / vendor:pending → vendor:available
+```
+
+- **Each order gets its own escrow account**, floored at zero. Over-refunding an order is impossible at the database level, not just in application code.
+- **Delayed payout:** settlement creates a `payout_holds` row with `release_at = now + tenant.payout_hold_seconds`. A worker releases due holds one per transaction, using `SKIP LOCKED`.
+- **Refund while paid:** escrow → `clearing:refunds`.
+- **Refund while settled (within the window):** clawed back from `vendor:pending` and `commission_revenue`, pro rata to the original split. Naive per-refund rounding drifts (three refunds of ⅓ don't add up). `splitRefund` computes the cumulative commission that should have been returned after this refund and takes the difference. However a refund is sliced, a full refund returns exactly the vendor share and exactly the commission. A property-based test checks this with 500 random cases.
+- **After release:** refunds are refused (`409 refund_window_closed`). A real platform would then debit the vendor's available balance or open a vendor receivable; that is a business policy, so it's left out.
+- **Race safety:** a refund and the payout release both lock the hold row. Release skips holds that have an in-flight refund, and fulfilment refuses while a refund is in flight. Otherwise a refund that later failed would return money to an escrow account that had already been emptied.
+
+## 9. Multi-currency and FX
+
+- Each account has exactly one currency. Journals balance **per currency**, which the deferred trigger checks with `GROUP BY currency`.
+- `currencies` holds the minor-unit exponent; every currency supported here has exponent 2.
+- **Two-step FX:** a quote locks the rate and both amounts for a short TTL. Executing it posts four legs through `system:fx_trading` in each currency. The quote id is the idempotency key, so a quote can execute at most once.
+- Rates are exact fractions (`bigint` numerator and denominator). Conversion is `floor(amount × num × 10^expTo / (den × 10^expFrom))`. The spread is the platform's margin and builds up in the FX trading accounts.
+
+## 10. Reconciliation
+
+`GET /v1/reconciliation` runs these checks; each returns the rows that break it:
+
+| Check | Meaning |
+|---|---|
+| `trial_balance` | All postings sum to zero per currency |
+| `balance_cache` | Each cached balance and version equals the sum and count of its postings |
+| `version_chain` | Running balances are 1..n and add up |
+| `escrow` | Paid orders hold `amount − refunds`; settled orders hold 0 |
+| `vendor_pending` | Equals the unreleased remainder of payout holds |
+| `withdrawals_clearing` / `refunds_clearing` | Equal the sum of in-flight withdrawals and refunds |
+
+Every e2e test ends with all checks passing.
+
+**External reconciliation** (built next, same diff-and-report shape) checks three sources against each other: Paystack transactions, transfers and refunds against our references; Paystack settlement payouts against `system:paystack_balance` and the bank statement. Each difference becomes a `recon_exceptions` row with an owner, and it is fixed by a correcting journal, never an edit.
+
+## 11. Trade-offs and alternatives considered
+
+| Alternative | Why not here |
+|---|---|
+| A mutable `balance` column without postings | No audit trail, no way to reconcile, no proof of correctness |
+| Always computing balances with `SUM()` | Can't enforce "no overdraft" without locking anyway; slow for wallets |
+| SERIALIZABLE everywhere | Correct, but retries become unpredictable under contention; explicit locks say what is protected |
+| Redis locks or idempotency | Can't commit atomically with Postgres; Postgres row locks are already correct |
+| Kafka or event sourcing as the source of truth | Too much operational cost at this scale; the outbox provides events |
+| A specialised ledger DB (e.g. TigerBeetle) | Worth it far beyond what one Postgres can handle; needs a second system of record |
+| ORM (Prisma or TypeORM) for the ledger core | Need `FOR UPDATE`, `ON CONFLICT`, `unnest`, deferred constraints and tight transaction control; plain SQL is clearer here |
+| `@nestjs/idempotency` and `@nestjs/outbox` | Reasonable for ordinary endpoints. They are hand-written here because the ledger's idempotency must live in the same transaction as the postings, and the point of this repo is to show how that works |
+
+**A gotcha worth knowing:** lazy balances must not be "snapshotted as of posting id N". Identity values are assigned at insert time but become visible at commit time, so a transaction holding id N−1 can commit after the snapshot and be missed forever. A correct snapshot uses a safety lag past the longest transaction, or the commit-ordered LSN. This repo avoids snapshots and computes lazy balances with an indexed `SUM`.
+
+## 12. Production hardening not done here
+
+- **Database roles:** the app connects as a role with `INSERT`/`SELECT` only on `postings` and `journal_entries`; migrations run as the owner. Add row-level security on `tenant_id`, with `SET LOCAL app.tenant_id` per transaction.
+- **Auth:** JWT + RBAC is built (§14). Still to do: OAuth/social sign-in (it would issue the same token pair after the provider callback), MFA for ops and admin, a per-device session list so a vendor can sign out a lost phone, and asymmetric signing (RS256/EdDSA with key rotation) once more than one service verifies tokens.
+- **Webhooks:** per-tenant Paystack keys with a route per tenant; optional IP allowlist; alert on old unprocessed events.
+- **Scale:** monthly range partitions on `postings`; read replicas for statements; shard hot system accounts if their insert rate becomes the limit.
+- **Jobs:** move the in-process pollers to BullMQ (Redis) or a separate worker deployment, keeping the same SKIP LOCKED claims.
+- **Retention:** expire old `idempotency_keys`, `refresh_tokens` and delivered `notifications` with a nightly job.
+- **Observability:** metrics on journal rate, lock waits, webhook lag, in-flight clearing balances and recon breaks; alert on any break.
+- **Disputes and chargebacks:** a `dispute` flow that freezes escrow or pending, and a vendor receivable when funds have already been paid out.
+
+## 13. Vendor dashboard (`web/`)
+
+The dashboard is a client of the public API, with no private database access. It shows what the ledger makes possible.
+
+- **Read models, not ledger queries in the UI.** `PortalService` serves vendor-shaped views. Activity is one row per journal and currency, with the available and pending deltas, so a payout release shows as a neutral "pending → available" move rather than as income. Earnings are monthly aggregates. Payouts are holds with their release times. Activity pages with a keyset cursor `(effective_at, journal_id, currency)`, so new postings never shift a page.
+- **Accounting date vs. record date.** Journals carry `effective_at`. The demo history (`scripts/seed-demo.ts`) is imported in chronological order through `LedgerService` with backdated `effective_at`, so every invariant and recon check applies to it exactly as to live traffic.
+- **The BFF holds the vendor's session.** The vendor signs in with email and password; the Next.js server keeps the token pair in httpOnly, SameSite=Lax cookies (Secure in production) that the page's scripts can't read, and calls `/v1/me/*` as the vendor. `src/proxy.ts` swaps the refresh token for a new pair when the access token has under a minute left, rewriting the forwarded cookies so the same render already uses the new token. The marketplace API key stays on the server for marketplace actions only (the demo checkout and platform health). On sign-in the server passes the visitor's IP in `X-Forwarded-For` so the API's per-IP login limit counts people, not the web server.
+- **Idempotency starts in the browser.** A form creates its key lazily on first submit (not during render, which would break hydration) and keeps it until the API answers definitively. Retrying after a timeout reuses the key; correcting the amount after a validation error gets a new one, because the API stores 4xx responses per key.
+- **Cache Components.** Every page streams its static shell immediately and its ledger data inside `<Suspense>`. Mutations call `refresh()`, so balances never come from a stale cache.
+
+## 14. Users, auth and roles
+
+API keys authenticate a marketplace (role `service`). People get user accounts: `vendor` (bound to one vendor), `ops` and `admin`. A database CHECK keeps that binding honest: `role = 'vendor'` if and only if `vendor_id` is set.
+
+- **Access token:** HS256 JWT, 15 minutes, claims `sub`, `tid` (tenant), `role`, `vid` (vendor), fixed issuer and audience. The guard re-reads the user on every request, so a disabled account is locked out on its next call, not when its token expires.
+- **Refresh token:** 32 random bytes, stored as a SHA-256 hash with a `family_id` per sign-in, rotated on every refresh. A rotated token coming back more than 30 seconds later revokes the whole family (likely theft). Within 30 seconds it gets a fresh pair, because parallel browser requests and retried mobile calls legitimately race on the same token. Logout revokes the family.
+- **Passwords:** scrypt (N=2^15, r=8, p=1) from `node:crypto`. Unknown emails are checked against a dummy hash so they take as long as wrong passwords, and both return the same error.
+- **Authorisation:** routes are closed by default (service only) and opened per role with `@Access(...)`. Vendors reach only `/v1/me/*`, where the vendor comes from the token, so there is no id in the path to swap (no IDOR). Ops and admin reach `/v1/ops/*`. Tenant isolation applies to every role.
+- **Idempotency per principal:** a user's `Idempotency-Key` is scoped to that user, so two vendors can't collide on, or replay, each other's keys.
+
+## 15. Rate limiting with Redis
+
+Fixed-window counters in Redis, incremented and given their expiry atomically by one Lua script. Login: 5 attempts per 15 minutes per email and 30 per IP; a successful login clears the email counter. Withdrawals: 10 per hour per vendor. Limited requests get 429 with `Retry-After`, and a 429 is never stored as an idempotency key's answer, so the retry after the wait goes through.
+
+Redis is not trusted with anything that affects money (§6), and the limiter fails open: if Redis is down, requests pass and the outage shows in `/health/ready`. Scrypt still makes password guessing slow while it lasts. A bank might fail closed for login; for a marketplace, locking every vendor out during a cache outage is the worse failure.
+
+## 16. Notifications
+
+```
+journal posted ──(same tx)──▶ outbox ──relay (same tx)──▶ notifications ──push job──▶ Expo ──receipts job──▶ disable dead tokens
+```
+
+- The relay turns `ledger.journal_posted` outbox rows into user-facing notifications (sale settled, payout released, refund started, withdrawal paid out / failed / reversed) for every user of the affected vendor, in one transaction with marking the outbox row relayed. A unique `(outbox_id, user_id)` makes relay retries harmless.
+- The push job claims pending notifications with a lease (`push_locked_until`), sends outside any transaction (no locks held over the network), and records Expo tickets. The receipts job later reads Expo's receipts and disables tokens Expo reports as `DeviceNotRegistered`.
+- The in-app feed (`GET /v1/me/notifications`) is the source of truth; push is a best-effort copy. A notification can be re-sent after a crash between sending and recording, so the text is written to be harmless if it arrives twice.
+
+## 17. Mobile app (`mobile/`)
+
+Expo SDK 58 with Expo Router, for vendors. It calls the API directly, so it uses user tokens, never an API key.
+
+- **Session:** tokens in SecureStore (Keychain / Keystore, this device only). Refresh happens proactively 30 seconds before expiry, and concurrent requests share one in-flight refresh, so the app never races itself into reuse detection. `Stack.Protected` routes switch between the signed-in and signed-out stacks.
+- **Money actions:** the same idempotency-key lifecycle as the web forms: create on first submit, keep across network errors, 5xx, `request_in_progress` and 429, replace after a definite answer or when the amount or currency changes. Copy after an unknown outcome says plainly that tapping again can't pay twice. Withdrawals can require Face ID or fingerprint first (a development build is needed for Face ID on iOS; Expo Go does not support it).
+- **Data:** TanStack Query with explicit invalidation after money moves, and polling only while a withdrawal is in flight. Money is formatted by an exact `bigint` formatter instead of `Intl`, because Hermes' `Intl` support varies by platform.
+- **Push:** the app registers its Expo push token with `/v1/me/devices` after sign-in and removes it on sign-out; tapping a notification opens the screen named in its data.
+- **Updates:** EAS Update with `runtimeVersion` policy `appVersion`, so an OTA update only reaches binaries with the same native code. Build profiles: `development` (dev client), `preview` (internal APK, channel `preview`) and `production`.
+
+## 18. Deployment and CI
+
+- **Images:** `Dockerfile` (API) and `web/Dockerfile` (Next.js standalone). Both are multi-stage, run as the unprivileged `node` user and have a `HEALTHCHECK` on liveness only. Readiness (`/health/ready`: Postgres required, Redis reported) is for the load balancer: a database outage should take an instance out of rotation, not restart it in a loop.
+- **Release step:** `node dist/migrate-cli.js` runs once per deploy before the new version takes traffic. Migrations are additive and the runner holds an advisory lock, so two release jobs can't interleave.
+- **Config guard rails:** production refuses to start without a 32+ character `JWT_SECRET`, and refuses the fake Paystack (whose `/dev` endpoints mark charges paid) unless `ALLOW_FAKE_PAYSTACK=true` is set for a demo. `TRUST_PROXY` must name the real proxy hops, or clients could spoof their IP to the login limiter.
+- **`docker-compose.prod.yml`:** the production-shaped stack (Postgres, Redis, migrate, API, web) for trying a deploy locally, plus an opt-in `seed` service for demo data.
+- **CI:** GitHub Actions runs the API typecheck, build and the full test suite against Postgres and Redis service containers; lints, typechecks and builds the web app; lints, typechecks and runs `expo-doctor` on the mobile app; and builds both images. A second workflow publishes OTA updates to the `preview` channel when `EXPO_TOKEN` is configured.
+

@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Deep greens for trust and money, soft mint surfaces, one
+ * accent. Chart series colours are validated for colour-vision deficiency
+ * (dataviz validator: adjacent CVD ΔE ≥ 10 on white); series 3 sits under 3:1
+ * contrast, so it always appears with a visible label.
+ */
+@theme {
+  --font-sans: var(--font-jakarta), system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-brand-950: #052619;
+  --color-brand-900: #0a3a27;
+  --color-brand-800: #0e5436;
+  --color-brand-700: #0f7a4c;
+  --color-brand-600: #15905a;
+  --color-brand-500: #23a86c;
+  --color-brand-300: #8fd4b0;
+  --color-brand-200: #c3ead5;
+  --color-brand-100: #e2f5ea;
+  --color-brand-50: #f2faf6;
+
+  --color-ink: #13201a;
+  --color-muted: #586a62;
+  --color-subtle: #84948d;
+  --color-line: #e5ece8;
+  --color-canvas: #f3f8f5;
+
+  --color-good: #0aac23;
+  --color-good-ink: #006c10;
+  --color-warning: #fbb315;
+  --color-warning-ink: #8a5a00;
+  --color-critical: #dc3c3d;
+  --color-critical-ink: #b42324;
+
+  --color-series-1: #0f7a4c;
+  --color-series-2: #257de0;
+  --color-series-3: #f47230;
+  --color-grid: #e7e7e7;
+  --color-axis: #c2c2c2;
+
+  --shadow-card: 0 1px 2px rgb(10 40 28 / 0.04), 0 10px 30px -16px rgb(10 40 28 / 0.18);
+  --shadow-float: 0 12px 40px -12px rgb(10 40 28 / 0.35);
+}
+
+html {
+  background: var(--color-canvas);
+}
+
+body {
+  color: var(--color-ink);
+  background:
+    radial-gradient(1200px 600px at 0% -10%, #dff3ea 0%, transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, #e4f1f7 0%, transparent 55%),
+    var(--color-canvas);
+  background-attachment: fixed;
+}
+
+/* Balance cards: layered greens with a soft sheen. */
+.card-money {
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgb(255 255 255 / 0.14) 0%, transparent 45%),
+    linear-gradient(135deg, var(--color-brand-700) 0%, var(--color-brand-800) 45%, var(--color-brand-950) 100%);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, #eaf0ed 0px, #f5f8f6 120px, #eaf0ed 240px);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
+/* Grows the tappable area to at least 44×44px (Apple HIG; Material asks 48dp)
+   without changing the control's visual size. */
+@utility touch-target {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}

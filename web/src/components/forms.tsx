@@ -1,0 +1,276 @@
+'use client';
+
+import clsx from 'clsx';
+import { ArrowDownUp, CircleCheck, FastForward, LoaderCircle, Sparkles, TriangleAlert } from 'lucide-react';
+import { useActionState, useEffect, useState } from 'react';
+import { convert, fastForward, requestQuote, simulateSale, withdraw, type ActionState } from '@/app/actions';
+import type { Balance } from '@/lib/api';
+import { compareMinor, formatMoney, parseMajorInput, toDecimalString } from '@/lib/money';
+import { useIdempotentAction } from './use-idempotent-action';
+
+function Feedback({ state }: { state: ActionState<unknown> }) {
+  if (state.status === 'idle' || (state.status === 'ok' && !state.message)) return null;
+  const ok = state.status === 'ok';
+  const Icon = ok ? CircleCheck : TriangleAlert;
+  return (
+    <p
+      role="status"
+      className={clsx(
+        'flex items-start gap-2 rounded-2xl px-3 py-2.5 text-sm',
+        ok ? 'bg-[#e4f6e7] text-good-ink' : 'bg-[#fde7e7] text-critical-ink',
+      )}
+    >
+      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      {state.message}
+    </p>
+  );
+}
+
+function Submit({ pending, children, disabled }: { pending: boolean; children: React.ReactNode; disabled?: boolean }) {
+  return (
+    <button
+      type="submit"
+      disabled={pending || disabled}
+      className="flex w-full items-center justify-center gap-2 rounded-full bg-brand-800 px-5 py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      {pending && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
+      {children}
+    </button>
+  );
+}
+
+// ---- Withdraw -------------------------------------------------------------------
+
+export function WithdrawForm({ balances }: { balances: Balance[] }) {
+  const [currency, setCurrency] = useState(balances[0]?.currency ?? 'NGN');
+  const [amount, setAmount] = useState('');
+  const [state, dispatch, pending] = useIdempotentAction(withdraw);
+  const balance = balances.find((b) => b.currency === currency);
+  const available = balance?.available ?? '0';
+  const minor = parseMajorInput(amount, currency);
+  const tooMuch = minor !== null && compareMinor(minor, available) > 0;
+
+  // Clear the amount once a withdrawal goes through (adjusting state during
+  // render when the action result changes, rather than in an effect).
+  const [seen, setSeen] = useState(state);
+  if (state !== seen) {
+    setSeen(state);
+    if (state.status === 'ok') setAmount('');
+  }
+
+  const fill = (fraction: number) => {
+    const part = (BigInt(available) * BigInt(Math.round(fraction * 100))) / 100n;
+    setAmount(part > 0n ? toDecimalString(part.toString(), currency) : '');
+  };
+
+  return (
+    <form action={dispatch} className="space-y-4">
+      {balances.length > 1 && (
+        <div className="flex gap-2" role="radiogroup" aria-label="Currency">
+          {balances.map((b) => (
+            <label
+              key={b.currency}
+              className={clsx(
+                'touch-target cursor-pointer rounded-full px-3 py-1.5 text-xs font-bold ring-1 transition',
+                b.currency === currency ? 'bg-brand-800 text-white ring-brand-800' : 'bg-white text-muted ring-line hover:text-ink',
+              )}
+            >
+              <input type="radio" name="currency" value={b.currency} checked={b.currency === currency} onChange={() => setCurrency(b.currency)} className="sr-only" />
+              {b.currency}
+            </label>
+          ))}
+        </div>
+      )}
+      {balances.length <= 1 && <input type="hidden" name="currency" value={currency} />}
+
+      <div>
+        <label htmlFor="amount" className="text-xs font-semibold text-muted">
+          Amount
+        </label>
+        <div className={clsx('mt-1.5 flex items-center rounded-2xl bg-canvas px-4 ring-1 transition focus-within:ring-2', tooMuch ? 'ring-critical' : 'ring-line focus-within:ring-brand-600')}>
+          <span className="text-lg font-bold text-subtle">{currency}</span>
+          <input
+            id="amount"
+            name="amount"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0.00"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            className="tabular w-full bg-transparent px-3 py-3.5 text-2xl font-extrabold text-ink outline-none placeholder:text-subtle/60"
+            aria-describedby="amount-help"
+          />
+        </div>
+        <p id="amount-help" className={clsx('mt-1.5 text-xs', tooMuch ? 'text-critical-ink' : 'text-subtle')}>
+          {tooMuch ? 'More than your available balance. ' : ''}Available: {formatMoney(available, currency)}
+        </p>
+      </div>
+
+      <div className="flex gap-2">
+        {[
+          ['25%', 0.25],
+          ['50%', 0.5],
+          ['Max', 1],
+        ].map(([label, f]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => fill(f as number)}
+            className="touch-target flex-1 rounded-full bg-brand-50 py-2 text-xs font-bold text-brand-800 ring-1 ring-brand-200 hover:bg-brand-100"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <Feedback state={state} />
+      <Submit pending={pending} disabled={!minor || tooMuch}>
+        Withdraw {minor && !tooMuch ? formatMoney(minor, currency) : ''}
+      </Submit>
+      <p className="text-center text-[11px] text-subtle">Sent to your bank account through Paystack. Usually arrives within minutes.</p>
+    </form>
+  );
+}
+
+// ---- Convert ----------------------------------------------------------------------
+
+const ALL = ['NGN', 'USD', 'GHS', 'KES', 'ZAR'];
+
+export function ConvertForm({ balances }: { balances: Balance[] }) {
+  const [from, setFrom] = useState(balances[0]?.currency ?? 'NGN');
+  const [to, setTo] = useState(from === 'USD' ? 'NGN' : 'USD');
+  const [quoteState, quoteAction, quoting] = useActionState(requestQuote, { status: 'idle' });
+  const [convertState, convertAction, converting] = useIdempotentAction(convert);
+  const [now, setNow] = useState(() => Date.now());
+  // Controlled, because React resets uncontrolled fields after a form action and
+  // the amount must still match the quote shown beneath it.
+  const [amount, setAmount] = useState('');
+  const quote = quoteState.status === 'ok' ? quoteState.data : undefined;
+  const done = convertState.status === 'ok' && convertState.data?.id === quote?.id;
+  const secondsLeft = quote ? Math.max(0, Math.round((new Date(quote.expiresAt).getTime() - now) / 1000)) : 0;
+  const available = balances.find((b) => b.currency === from)?.available ?? '0';
+
+  useEffect(() => {
+    if (!quote || done) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [quote, done]);
+
+  const select = 'w-full appearance-none rounded-xl bg-white px-3 py-2 text-base font-bold ring-1 ring-line outline-none focus:ring-2 focus:ring-brand-600';
+
+  return (
+    <div className="space-y-4">
+      <form action={quoteAction} className="space-y-3">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+          <label className="text-xs font-semibold text-muted">
+            From
+            <select name="from" value={from} onChange={(e) => setFrom(e.target.value)} className={`${select} mt-1`}>
+              {ALL.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setFrom(to);
+              setTo(from);
+            }}
+            className="touch-target mb-1 grid size-8 place-items-center rounded-full bg-brand-50 text-brand-800 ring-1 ring-brand-200"
+            aria-label="Swap currencies"
+          >
+            <ArrowDownUp className="size-4" aria-hidden />
+          </button>
+          <label className="text-xs font-semibold text-muted">
+            To
+            <select name="to" value={to} onChange={(e) => setTo(e.target.value)} className={`${select} mt-1`}>
+              {ALL.filter((c) => c !== from).map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="block text-xs font-semibold text-muted">
+          Amount in {from}
+          <input
+            name="amount"
+            inputMode="decimal"
+            placeholder="0.00"
+            autoComplete="off"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            className="tabular mt-1 w-full rounded-xl bg-canvas px-3 py-3 text-lg font-extrabold text-ink ring-1 ring-line outline-none focus:ring-2 focus:ring-brand-600"
+          />
+        </label>
+        <p className="text-xs text-subtle">Available: {formatMoney(available, from)}</p>
+        <button
+          type="submit"
+          disabled={quoting}
+          className="flex w-full items-center justify-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-brand-800 ring-1 ring-brand-300 hover:bg-brand-50 disabled:opacity-50"
+        >
+          {quoting && <LoaderCircle className="size-4 animate-spin" aria-hidden />}
+          Get a rate
+        </button>
+      </form>
+
+      {quoteState.status === 'error' && <Feedback state={quoteState} />}
+
+      {quote && (
+        <form action={convertAction} className="space-y-3 rounded-2xl bg-brand-50 p-4 ring-1 ring-brand-200">
+          <input type="hidden" name="quoteId" value={quote.id} />
+          <div className="flex items-baseline justify-between">
+            <span className="text-xs font-semibold text-muted">You convert</span>
+            <span className="tabular font-bold">{formatMoney(quote.fromAmount, quote.fromCurrency)}</span>
+          </div>
+          <div className="flex items-baseline justify-between">
+            <span className="text-xs font-semibold text-muted">You get</span>
+            <span className="tabular text-xl font-extrabold text-brand-900">{formatMoney(quote.toAmount, quote.toCurrency)}</span>
+          </div>
+          <p className="text-[11px] text-muted">
+            1 {quote.fromCurrency} = {quote.rate} {quote.toCurrency} · includes a 1% spread
+          </p>
+          <Feedback state={convertState} />
+          {!done && (
+            <>
+              <Submit pending={converting} disabled={secondsLeft === 0}>
+                {secondsLeft === 0 ? 'Rate expired, get a new one' : `Convert · rate held for ${secondsLeft}s`}
+              </Submit>
+            </>
+          )}
+        </form>
+      )}
+    </div>
+  );
+}
+
+// ---- Demo tools -------------------------------------------------------------------
+
+export function DevTools() {
+  const [saleState, saleAction, selling] = useActionState(simulateSale, { status: 'idle' });
+  const [ffState, ffAction, forwarding] = useActionState(fastForward, { status: 'idle' });
+  const [lastUsed, setLastUsed] = useState<'sale' | 'skip'>('sale');
+  const last = lastUsed === 'sale' ? saleState : ffState;
+  return (
+    <div className="rounded-3xl border border-dashed border-brand-300 bg-white/60 p-4">
+      <p className="text-xs font-bold tracking-wide text-brand-800 uppercase">Demo controls</p>
+      <p className="mt-1 text-xs text-muted">Plays the buyer and Paystack (fake mode) so you can watch money move.</p>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <form action={saleAction} onSubmit={() => setLastUsed('sale')}>
+          <button disabled={selling} className="touch-target flex w-full items-center justify-center gap-1.5 rounded-full bg-brand-800 px-3 py-2.5 text-xs font-bold text-white hover:bg-brand-900 disabled:opacity-60">
+            {selling ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> : <Sparkles className="size-3.5" aria-hidden />}
+            Simulate a sale
+          </button>
+        </form>
+        <form action={ffAction} onSubmit={() => setLastUsed('skip')}>
+          <button disabled={forwarding} className="touch-target flex w-full items-center justify-center gap-1.5 rounded-full bg-white px-3 py-2.5 text-xs font-bold text-brand-800 ring-1 ring-brand-300 hover:bg-brand-50 disabled:opacity-60">
+            {forwarding ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> : <FastForward className="size-3.5" aria-hidden />}
+            Skip 8 days
+          </button>
+        </form>
+      </div>
+      <div className="mt-3 empty:hidden">
+        <Feedback state={last} />
+      </div>
+    </div>
+  );
+}

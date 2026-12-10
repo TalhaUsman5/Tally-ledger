@@ -1,0 +1,207 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMinSize,
+  IsBoolean,
+  IsEmail,
+  IsIn,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  ValidateNested,
+} from 'class-validator';
+import { MINOR_AMOUNT_PATTERN, SUPPORTED_CURRENCIES, type Currency } from '../common/money.js';
+
+const AMOUNT_DOC = {
+  type: String,
+  example: '1050000',
+  description: 'Positive integer in minor units (kobo, cents), as a string so it never passes through a float.',
+};
+const CURRENCY_DOC = { enum: SUPPORTED_CURRENCIES, example: 'NGN' };
+const amountMessage = { message: 'amount must be a positive integer string in minor units' };
+
+export class CreateVendorDto {
+  @ApiProperty({ example: 'Ada Foods' })
+  @IsString()
+  @Length(1, 200)
+  name: string;
+
+  @ApiPropertyOptional({ example: 'RCP_1a2b3c4d5e', description: 'Paystack transfer recipient code' })
+  @IsOptional()
+  @Matches(/^RCP_[A-Za-z0-9]+$/)
+  paystackRecipientCode?: string;
+}
+
+export class CreateOrderDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  vendorId: string;
+
+  @ApiProperty(CURRENCY_DOC)
+  @IsIn(SUPPORTED_CURRENCIES)
+  currency: Currency;
+
+  @ApiProperty(AMOUNT_DOC)
+  @Matches(MINOR_AMOUNT_PATTERN, amountMessage)
+  amount: string;
+
+  @ApiProperty({ example: 'buyer@example.com' })
+  @IsEmail()
+  buyerEmail: string;
+}
+
+export class CreateRefundDto {
+  @ApiProperty(AMOUNT_DOC)
+  @Matches(MINOR_AMOUNT_PATTERN, amountMessage)
+  amount: string;
+}
+
+export class CreateWithdrawalDto {
+  @ApiProperty(CURRENCY_DOC)
+  @IsIn(SUPPORTED_CURRENCIES)
+  currency: Currency;
+
+  @ApiProperty(AMOUNT_DOC)
+  @Matches(MINOR_AMOUNT_PATTERN, amountMessage)
+  amount: string;
+}
+
+export class CreateQuoteDto {
+  @ApiProperty({ ...CURRENCY_DOC, example: 'NGN' })
+  @IsIn(SUPPORTED_CURRENCIES)
+  from: Currency;
+
+  @ApiProperty({ ...CURRENCY_DOC, example: 'USD' })
+  @IsIn(SUPPORTED_CURRENCIES)
+  to: Currency;
+
+  @ApiProperty(AMOUNT_DOC)
+  @Matches(MINOR_AMOUNT_PATTERN, amountMessage)
+  amount: string;
+}
+
+export class ConvertDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  quoteId: string;
+}
+
+export class CreateAccountDto {
+  @ApiProperty({ example: 'ext:cash:lagos', description: 'Must start with "ext:"; other prefixes are reserved.' })
+  @Matches(/^ext:[a-z0-9:_-]{1,100}$/)
+  code: string;
+
+  @ApiProperty({ enum: ['asset', 'liability', 'equity', 'revenue', 'expense'] })
+  @IsIn(['asset', 'liability', 'equity', 'revenue', 'expense'])
+  type: 'asset' | 'liability' | 'equity' | 'revenue' | 'expense';
+
+  @ApiProperty(CURRENCY_DOC)
+  @IsIn(SUPPORTED_CURRENCIES)
+  currency: Currency;
+
+  @ApiProperty({ default: false })
+  @IsBoolean()
+  allowNegative: boolean;
+}
+
+export class JournalLineDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  accountId: string;
+
+  @ApiProperty({ type: String, example: '-50000', description: 'Minor units. Positive = debit, negative = credit.' })
+  @Matches(/^-?[1-9][0-9]{0,15}$/)
+  amount: string;
+}
+
+export class PostJournalDto {
+  @ApiProperty({ example: 'manual_adjustment' })
+  @Matches(/^[a-z][a-z0-9_]{0,63}$/)
+  kind: string;
+
+  @ApiProperty({ type: [JournalLineDto] })
+  @ValidateNested({ each: true })
+  @ArrayMinSize(2)
+  @Type(() => JournalLineDto)
+  lines: JournalLineDto[];
+
+  @ApiPropertyOptional({ type: Object })
+  @IsOptional()
+  @IsObject()
+  metadata?: Record<string, unknown>;
+}
+
+// ---- Auth and users ----------------------------------------------------------------
+
+export class LoginDto {
+  @ApiProperty({ example: 'adire@tally.demo' })
+  @IsEmail()
+  email: string;
+
+  @ApiProperty({ example: 'tally-demo-2026' })
+  @IsString()
+  @Length(1, 200)
+  password: string;
+
+  @ApiPropertyOptional({ example: 'iPhone 15 · iOS 19', description: 'Shown in a future "active sessions" list' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 200)
+  device?: string;
+}
+
+export class RefreshDto {
+  @ApiProperty()
+  @IsString()
+  @Length(20, 200)
+  refreshToken: string;
+}
+
+export class LogoutDto extends RefreshDto {
+  @ApiPropertyOptional({ description: 'This device’s Expo push token, so it stops receiving pushes' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 300)
+  pushToken?: string;
+}
+
+export class CreateUserDto {
+  @ApiProperty({ example: 'owner@adire.ng' })
+  @IsEmail()
+  email: string;
+
+  @ApiProperty({ minLength: 10 })
+  @IsString()
+  @Length(10, 200)
+  password: string;
+
+  @ApiProperty({ enum: ['vendor', 'ops', 'admin'] })
+  @IsIn(['vendor', 'ops', 'admin'])
+  role: 'vendor' | 'ops' | 'admin';
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Required for role vendor' })
+  @IsOptional()
+  @IsUUID()
+  vendorId?: string;
+}
+
+export class RegisterDeviceDto {
+  @ApiProperty({ example: 'ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]' })
+  @IsString()
+  @Length(1, 300)
+  token: string;
+
+  @ApiProperty({ enum: ['ios', 'android', 'web'] })
+  @IsIn(['ios', 'android', 'web'])
+  platform: 'ios' | 'android' | 'web';
+}
+
+export class MarkReadDto {
+  @ApiPropertyOptional({ type: [String], description: 'Omit to mark everything read' })
+  @IsOptional()
+  @IsUUID('all', { each: true })
+  ids?: string[];
+}

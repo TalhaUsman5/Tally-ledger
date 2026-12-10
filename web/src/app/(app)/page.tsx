@@ -1,0 +1,117 @@
+import { ArrowLeftRight, CalendarClock, Hourglass, Landmark, ListFilter, ShoppingBag } from 'lucide-react';
+import Link from 'next/link';
+import { Suspense } from 'react';
+import { ActivityList } from '@/components/activity';
+import { BalanceCard } from '@/components/balance-card';
+import { DevTools } from '@/components/forms';
+import { Card, EmptyState, SectionHeader, Skeleton } from '@/components/ui';
+import { me } from '@/lib/api';
+import { greeting, longDate, relativeFuture } from '@/lib/dates';
+import { formatMoney } from '@/lib/money';
+import { devToolsEnabled } from '@/lib/session';
+
+const ACTIONS = [
+  { href: '/withdraw', label: 'Withdraw', icon: Landmark },
+  { href: '/wallets#convert', label: 'Convert', icon: ArrowLeftRight },
+  { href: '/payouts', label: 'Payouts', icon: Hourglass },
+  { href: '/activity', label: 'Activity', icon: ListFilter },
+];
+
+export default function HomePage({ searchParams }: PageProps<'/'>) {
+  return (
+    <Suspense fallback={<HomeSkeleton />}>
+      <Home searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function Home({ searchParams }: { searchParams: PageProps<'/'>['searchParams'] }) {
+  const sp = await searchParams;
+  const [vendor, { balances }, payouts] = await Promise.all([me.profile(), me.balances(), me.payouts()]);
+  const currencies = balances.length ? balances.map((b) => b.currency) : ['NGN'];
+  const ccy = typeof sp.ccy === 'string' && currencies.includes(sp.ccy) ? sp.ccy : currencies.includes('NGN') ? 'NGN' : currencies[0]!;
+  const balance = balances.find((b) => b.currency === ccy) ?? { currency: ccy, available: '0', pending: '0' };
+  const [activity, earnings] = await Promise.all([me.activity({ limit: 6 }), me.earnings(ccy, 1)]);
+
+  const thisMonth = earnings.months.at(-1);
+  const earnedThisMonth = thisMonth && BigInt(thisMonth.net) > 0n ? thisMonth.net : null;
+  const next = payouts.data.find((h) => h.status === 'pending' && h.currency === ccy);
+  const nextTotal = payouts.data
+    .filter((h) => h.status === 'pending' && h.currency === ccy && next && h.releaseAt.slice(0, 10) === next.releaseAt.slice(0, 10))
+    .reduce((s, h) => s + BigInt(h.amount), 0n);
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <p className="text-sm font-medium text-brand-700">{greeting()},</p>
+        <h1 className="text-2xl font-extrabold tracking-tight">{vendor.name}</h1>
+      </header>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.25fr_1fr]">
+        <div className="space-y-6">
+          <BalanceCard balance={balance} currencies={currencies} earnedThisMonth={earnedThisMonth} />
+
+          <nav aria-label="Quick actions" className="grid grid-cols-4 gap-2">
+            {ACTIONS.map(({ href, label, icon: Icon }) => (
+              <Link key={label} href={href} className="group flex flex-col items-center gap-2 rounded-2xl py-1 text-xs font-semibold text-ink">
+                <span className="grid size-14 place-items-center rounded-2xl bg-white text-brand-700 shadow-[var(--shadow-card)] ring-1 ring-line transition group-hover:-translate-y-0.5 group-hover:ring-brand-300">
+                  <Icon className="size-5" aria-hidden strokeWidth={2.2} />
+                </span>
+                {label}
+              </Link>
+            ))}
+          </nav>
+
+          {next ? (
+            <Link href="/payouts" className="block">
+              <Card className="flex items-center gap-4 p-4 transition hover:ring-brand-300">
+                <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-brand-100 text-brand-700">
+                  <CalendarClock className="size-5" aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-muted">Next payout {relativeFuture(next.releaseAt)}</p>
+                  <p className="tabular text-lg font-bold">{formatMoney(nextTotal.toString(), ccy)}</p>
+                </div>
+                <p className="text-right text-xs text-subtle">{longDate(next.releaseAt)}</p>
+              </Card>
+            </Link>
+          ) : null}
+        </div>
+
+        <div className="space-y-6">
+          <Card className="p-5">
+            <SectionHeader title="Recent activity" href="/activity" />
+            {activity.data.length ? (
+              <ActivityList items={activity.data} grouped={false} />
+            ) : (
+              <EmptyState icon={ShoppingBag} title="No activity yet" body="Sales show up here as soon as an order is delivered." />
+            )}
+          </Card>
+          {devToolsEnabled() && <DevTools />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HomeSkeleton() {
+  return (
+    <div className="space-y-6">
+      <div>
+        <Skeleton className="h-4 w-28" />
+        <Skeleton className="mt-2 h-7 w-48" />
+      </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.25fr_1fr]">
+        <div className="space-y-6">
+          <Skeleton className="h-52 rounded-3xl" />
+          <div className="grid grid-cols-4 gap-2">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="mx-auto size-14 rounded-2xl" />
+            ))}
+          </div>
+        </div>
+        <Skeleton className="h-96 rounded-3xl" />
+      </div>
+    </div>
+  );
+}

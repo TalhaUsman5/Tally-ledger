@@ -1,0 +1,129 @@
+import { Body, Controller, DefaultValuePipe, Get, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Errors } from '../common/errors.js';
+import { CurrentTenant, Idempotent, IdempotencyKey, type Tenant } from '../common/http.js';
+import { Database } from '../db/database.js';
+import { AccountsService } from '../ledger/accounts.service.js';
+import { LedgerService } from '../ledger/ledger.service.js';
+import type { Account, Journal, Posting } from '../ledger/ledger.types.js';
+import { ReconService } from '../recon/recon.service.js';
+import { CreateAccountDto, PostJournalDto } from './dto.js';
+
+const uuid = new ParseUUIDPipe();
+
+const accountView = (a: Account, balance: bigint) => ({
+  id: a.id,
+  code: a.code,
+  type: a.type,
+  currency: a.currency,
+  allowNegative: a.allowNegative,
+  balanceMode: a.balanceMode,
+  balance: balance.toString(),
+});
+
+const postingView = (p: Posting) => ({
+  id: p.id.toString(),
+  accountId: p.accountId,
+  currency: p.currency,
+  amount: p.amount.toString(),
+  balanceAfter: p.balanceAfter?.toString() ?? null,
+  accountVersion: p.accountVersion?.toString() ?? null,
+});
+
+const journalView = (j: Journal) => ({
+  id: j.id,
+  kind: j.kind,
+  idempotencyKey: j.idempotencyKey,
+  reversesId: j.reversesId,
+  metadata: j.metadata,
+  effectiveAt: j.effectiveAt.toISOString(),
+  createdAt: j.createdAt.toISOString(),
+  postings: j.postings.map(postingView),
+});
+
+@ApiTags('ledger')
+@ApiBearerAuth()
+@Controller('v1')
+export class LedgerController {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(LedgerService) private readonly ledger: LedgerService,
+    @Inject(AccountsService) private readonly accounts: AccountsService,
+    @Inject(ReconService) private readonly recon: ReconService,
+  ) {}
+
+  @Post('accounts')
+  @ApiOperation({ summary: 'Create (or fetch) an external account, for direct use of the ledger API' })
+  @ApiBody({ type: CreateAccountDto })
+  async createAccount(@CurrentTenant() tenant: Tenant, @Body() body: CreateAccountDto) {
+    const account = await this.accounts.ensure(
+      this.db.sql,
+      tenant.id,
+      { code: body.code, type: body.type, allowNegative: body.allowNegative, balanceMode: 'eager' },
+      body.currency,
+    );
+    return accountView(account, await this.accounts.balance(this.db.sql, account));
+  }
+
+  @Get('accounts/:accountId')
+  async getAccount(@CurrentTenant() tenant: Tenant, @Param('accountId', uuid) accountId: string) {
+    const account = await this.accounts.get(this.db.sql, tenant.id, accountId);
+    return accountView(account, await this.accounts.balance(this.db.sql, account));
+  }
+
+  @Get('accounts/:accountId/postings')
+  @ApiOperation({ summary: 'Account statement, newest first (keyset pagination)' })
+  @ApiQuery({ name: 'before', required: false, description: 'Posting id cursor from the previous page' })
+  @ApiQuery({ name: 'limit', required: false })
+  async statement(
+    @CurrentTenant() tenant: Tenant,
+    @Param('accountId', uuid) accountId: string,
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
+    @Query('before') before?: string,
+  ) {
+    await this.accounts.get(this.db.sql, tenant.id, accountId);
+    if (before !== undefined && !/^[1-9][0-9]*$/.test(before)) throw Errors.validation('before must be a posting id');
+    const rows = await this.ledger.listPostings(this.db.sql, accountId, {
+      before: before ? BigInt(before) : undefined,
+      limit: Math.min(Math.max(limit, 1), 200),
+    });
+    return {
+      data: rows.map((p) => ({ ...postingView(p), journalId: p.journalId, kind: p.kind, createdAt: p.createdAt.toISOString() })),
+      nextCursor: rows.length ? rows[rows.length - 1]!.id.toString() : null,
+    };
+  }
+
+  @Post('journals')
+  @Idempotent()
+  @ApiOperation({ summary: 'Post a balanced journal between "ext:" accounts' })
+  @ApiBody({ type: PostJournalDto })
+  async postJournal(@CurrentTenant() tenant: Tenant, @Body() body: PostJournalDto, @IdempotencyKey() key: string) {
+    const result = await this.db.tx(async (sql) => {
+      for (const line of body.lines) {
+        const account = await this.accounts.get(sql, tenant.id, line.accountId);
+        // Marketplace accounts only move through their own flows.
+        if (!account.code.startsWith('ext:')) throw Errors.validation(`Account ${account.id} is not an ext: account`);
+      }
+      return this.ledger.post(sql, {
+        tenantId: tenant.id,
+        idempotencyKey: `api:${key}`,
+        kind: body.kind,
+        metadata: body.metadata,
+        lines: body.lines.map((l) => ({ accountId: l.accountId, amount: BigInt(l.amount) })),
+      });
+    });
+    return journalView(result.journal);
+  }
+
+  @Get('journals/:journalId')
+  async getJournal(@CurrentTenant() tenant: Tenant, @Param('journalId', uuid) journalId: string) {
+    return journalView(await this.ledger.getJournal(this.db.sql, tenant.id, journalId));
+  }
+
+  @Get('reconciliation')
+  @ApiTags('reconciliation')
+  @ApiOperation({ summary: 'Run the internal reconciliation checks for this tenant' })
+  async reconcile(@CurrentTenant() tenant: Tenant) {
+    return this.recon.run(tenant.id);
+  }
+}

@@ -1,0 +1,199 @@
+import { Body, Controller, DefaultValuePipe, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Errors } from '../common/errors.js';
+import { CurrentTenant, Idempotent, IdempotencyKey, type Tenant } from '../common/http.js';
+import { isCurrency, parseMinor } from '../common/money.js';
+import { Database } from '../db/database.js';
+import { FxService } from '../marketplace/fx.service.js';
+import { OrdersService } from '../marketplace/orders.service.js';
+import { PortalService } from '../marketplace/portal.service.js';
+import { RefundsService } from '../marketplace/refunds.service.js';
+import { orderView, quoteView, refundView, withdrawalView } from '../marketplace/rows.js';
+import { VendorsService } from '../marketplace/vendors.service.js';
+import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
+import {
+  ConvertDto,
+  CreateOrderDto,
+  CreateQuoteDto,
+  CreateRefundDto,
+  CreateVendorDto,
+  CreateWithdrawalDto,
+} from './dto.js';
+
+const uuid = new ParseUUIDPipe();
+
+@ApiTags('vendors')
+@ApiBearerAuth()
+@Controller('v1/vendors')
+export class VendorsController {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(VendorsService) private readonly vendors: VendorsService,
+    @Inject(WithdrawalsService) private readonly withdrawals: WithdrawalsService,
+    @Inject(FxService) private readonly fx: FxService,
+    @Inject(PortalService) private readonly portal: PortalService,
+  ) {}
+
+  @Get()
+  @ApiOperation({ summary: 'List vendors' })
+  list(@CurrentTenant() tenant: Tenant) {
+    return this.portal.listVendors(tenant.id).then((data) => ({ data }));
+  }
+
+  @Get(':vendorId')
+  get(@CurrentTenant() tenant: Tenant, @Param('vendorId', uuid) vendorId: string) {
+    return this.portal.vendor(tenant.id, vendorId);
+  }
+
+  @Get(':vendorId/activity')
+  @ApiOperation({ summary: 'Wallet activity: one row per journal and currency, newest first' })
+  @ApiQuery({ name: 'currency', required: false })
+  @ApiQuery({ name: 'direction', required: false, enum: ['in', 'out'] })
+  @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  activity(
+    @CurrentTenant() tenant: Tenant,
+    @Param('vendorId', uuid) vendorId: string,
+    @Query('limit', new DefaultValuePipe(30), ParseIntPipe) limit: number,
+    @Query('currency') currency?: string,
+    @Query('direction') direction?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    if (currency !== undefined && !isCurrency(currency)) throw Errors.validation('Unsupported currency');
+    if (direction !== undefined && direction !== 'in' && direction !== 'out') throw Errors.validation('direction must be in or out');
+    return this.portal.activity(tenant.id, vendorId, { currency, direction, cursor, limit: Math.min(Math.max(limit, 1), 100) });
+  }
+
+  @Get(':vendorId/earnings')
+  @ApiOperation({ summary: 'Monthly sales, commission, refunds and net earnings' })
+  @ApiQuery({ name: 'currency', required: false })
+  @ApiQuery({ name: 'months', required: false })
+  earnings(
+    @CurrentTenant() tenant: Tenant,
+    @Param('vendorId', uuid) vendorId: string,
+    @Query('months', new DefaultValuePipe(6), ParseIntPipe) months: number,
+    @Query('currency', new DefaultValuePipe('NGN')) currency: string,
+  ) {
+    if (!isCurrency(currency)) throw Errors.validation('Unsupported currency');
+    return this.portal.earnings(tenant.id, vendorId, currency, Math.min(Math.max(months, 1), 24));
+  }
+
+  @Get(':vendorId/payouts')
+  @ApiOperation({ summary: 'Earnings in the refund window and recent releases' })
+  payouts(@CurrentTenant() tenant: Tenant, @Param('vendorId', uuid) vendorId: string) {
+    return this.portal.payouts(tenant.id, vendorId);
+  }
+
+  @Get(':vendorId/withdrawals')
+  listWithdrawals(@CurrentTenant() tenant: Tenant, @Param('vendorId', uuid) vendorId: string) {
+    return this.portal.withdrawals(tenant.id, vendorId, 50);
+  }
+
+  @Get(':vendorId/orders')
+  listOrders(@CurrentTenant() tenant: Tenant, @Param('vendorId', uuid) vendorId: string) {
+    return this.portal.orders(tenant.id, vendorId, 50);
+  }
+
+  @Post()
+  @ApiBody({ type: CreateVendorDto })
+  async create(@CurrentTenant() tenant: Tenant, @Body() body: CreateVendorDto) {
+    const v = await this.vendors.create(tenant.id, body);
+    return { id: v.id, name: v.name, paystackRecipientCode: v.paystack_recipient_code };
+  }
+
+  @Get(':vendorId/balances')
+  @ApiOperation({ summary: 'Available and pending (in refund window) balance per currency' })
+  async balances(@CurrentTenant() tenant: Tenant, @Param('vendorId', uuid) vendorId: string) {
+    return { vendorId, balances: await this.vendors.balances(tenant.id, vendorId) };
+  }
+
+  @Post(':vendorId/withdrawals')
+  @Idempotent()
+  @ApiOperation({ summary: 'Pay out available balance to the vendor bank account via a Paystack transfer' })
+  @ApiBody({ type: CreateWithdrawalDto })
+  async withdraw(
+    @CurrentTenant() tenant: Tenant,
+    @Param('vendorId', uuid) vendorId: string,
+    @Body() body: CreateWithdrawalDto,
+    @IdempotencyKey() key: string,
+  ) {
+    const w = await this.withdrawals.create(tenant, vendorId, { currency: body.currency, amount: parseMinor(body.amount) }, key);
+    return withdrawalView(w);
+  }
+
+  @Post(':vendorId/fx-quotes')
+  @ApiOperation({ summary: 'Lock an exchange rate for a short time' })
+  @ApiBody({ type: CreateQuoteDto })
+  async quote(@CurrentTenant() tenant: Tenant, @Param('vendorId', uuid) vendorId: string, @Body() body: CreateQuoteDto) {
+    const q = await this.fx.quote(tenant, vendorId, { from: body.from, to: body.to, amount: parseMinor(body.amount) });
+    return quoteView(q);
+  }
+
+  @Post(':vendorId/fx-conversions')
+  @Idempotent()
+  @ApiOperation({ summary: 'Execute a quote: convert between two of the vendor’s currency wallets' })
+  @ApiBody({ type: ConvertDto })
+  async convert(@CurrentTenant() tenant: Tenant, @Param('vendorId', uuid) vendorId: string, @Body() body: ConvertDto) {
+    return quoteView(await this.fx.convert(tenant, vendorId, body.quoteId));
+  }
+}
+
+@ApiTags('orders')
+@ApiBearerAuth()
+@Controller('v1')
+export class OrdersController {
+  constructor(
+    @Inject(OrdersService) private readonly orders: OrdersService,
+    @Inject(RefundsService) private readonly refunds: RefundsService,
+    @Inject(WithdrawalsService) private readonly withdrawals: WithdrawalsService,
+  ) {}
+
+  @Post('orders')
+  @Idempotent()
+  @ApiOperation({ summary: 'Create an order and a Paystack checkout; paid funds are held in escrow' })
+  @ApiBody({ type: CreateOrderDto })
+  async create(@CurrentTenant() tenant: Tenant, @Body() body: CreateOrderDto, @IdempotencyKey() key: string) {
+    const order = await this.orders.create(
+      tenant,
+      { vendorId: body.vendorId, currency: body.currency, amount: parseMinor(body.amount), buyerEmail: body.buyerEmail },
+      key,
+    );
+    return orderView(order);
+  }
+
+  @Get('orders/:orderId')
+  async get(@CurrentTenant() tenant: Tenant, @Param('orderId', uuid) orderId: string) {
+    return orderView(await this.orders.get(tenant.id, orderId));
+  }
+
+  @Post('orders/:orderId/fulfil')
+  @Idempotent()
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Release escrow: vendor share to pending (refund window), commission to revenue' })
+  async fulfil(@CurrentTenant() tenant: Tenant, @Param('orderId', uuid) orderId: string) {
+    return orderView(await this.orders.fulfil(tenant, orderId));
+  }
+
+  @Post('orders/:orderId/refunds')
+  @Idempotent()
+  @ApiOperation({ summary: 'Full or partial refund, from escrow or clawed back during the refund window' })
+  @ApiBody({ type: CreateRefundDto })
+  async refund(
+    @CurrentTenant() tenant: Tenant,
+    @Param('orderId', uuid) orderId: string,
+    @Body() body: CreateRefundDto,
+    @IdempotencyKey() key: string,
+  ) {
+    return refundView(await this.refunds.create(tenant, orderId, parseMinor(body.amount), key));
+  }
+
+  @Get('refunds/:refundId')
+  async getRefund(@CurrentTenant() tenant: Tenant, @Param('refundId', uuid) refundId: string) {
+    return refundView(await this.refunds.get(tenant.id, refundId));
+  }
+
+  @Get('withdrawals/:withdrawalId')
+  async getWithdrawal(@CurrentTenant() tenant: Tenant, @Param('withdrawalId', uuid) id: string) {
+    return withdrawalView(await this.withdrawals.get(tenant.id, id));
+  }
+}

@@ -1,0 +1,46 @@
+name: Mobile OTA update
+
+# Publishes the app's JavaScript to the "preview" channel on every push to main
+# that touches mobile/, so installed preview builds pick it up on next launch.
+# Native changes (new modules, app.json plugins) still need a new EAS build:
+# runtimeVersion follows the app version, so bump it when native code changes.
+# Needs the EXPO_TOKEN repository secret; skipped until it is set.
+
+on:
+  push:
+    branches: [main]
+    paths: ["mobile/**"]
+  workflow_dispatch:
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Skip without EXPO_TOKEN
+        if: ${{ env.EXPO_TOKEN == '' }}
+        run: echo "EXPO_TOKEN not set; skipping OTA publish."
+      - uses: actions/checkout@v4
+        if: ${{ env.EXPO_TOKEN != '' }}
+      - uses: actions/setup-node@v4
+        if: ${{ env.EXPO_TOKEN != '' }}
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: expo/expo-github-action@v8
+        if: ${{ env.EXPO_TOKEN != '' }}
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+      - if: ${{ env.EXPO_TOKEN != '' }}
+        run: npm ci
+      - if: ${{ env.EXPO_TOKEN != '' }}
+        # Commit text goes through an env var, never spliced into the script.
+        env:
+          MESSAGE: ${{ github.event.head_commit.message || 'manual update' }}
+        run: eas update --channel preview --message "$MESSAGE" --non-interactive

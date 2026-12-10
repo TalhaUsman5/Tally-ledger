@@ -1,0 +1,190 @@
+'use server';
+
+import { cookies, headers } from 'next/headers';
+import { refresh } from 'next/cache';
+import { redirect } from 'next/navigation';
+import { anonymous, ApiError, request, asMarketplace, asVendor, me, type Quote, type Withdrawal } from '@/lib/api';
+import { DEMO_ACCOUNTS } from '@/lib/demo';
+import { parseMajorInput } from '@/lib/money';
+import { accessToken, devToolsEnabled } from '@/lib/session';
+import { clearSession, REFRESH_COOKIE, writeSession, type TokenPair } from '@/lib/tokens';
+
+export type ActionState<T = undefined> =
+  | { status: 'idle' }
+  | { status: 'ok'; message?: string; data?: T }
+  | { status: 'error'; message: string; code?: string };
+
+const CURRENCIES = new Set(['NGN', 'USD', 'GHS', 'KES', 'ZAR']);
+const KEY = /^[A-Za-z0-9_\-:.]{8,255}$/;
+
+function fail(err: unknown): { status: 'error'; message: string; code?: string } {
+  if (err instanceof ApiError) return { status: 'error', message: friendly(err), code: err.code };
+  console.error(err);
+  return { status: 'error', message: 'Something went wrong. Please try again.' };
+}
+
+function friendly(err: ApiError): string {
+  switch (err.code) {
+    case 'insufficient_funds':
+      return "That's more than your available balance.";
+    case 'quote_expired':
+      return 'That rate has expired. Get a fresh quote.';
+    case 'request_in_progress':
+      return 'Still working on your last request…';
+    case 'amount_too_small':
+      return 'That amount is too small to convert.';
+    default:
+      return err.message;
+  }
+}
+
+// ---- Session -----------------------------------------------------------------
+
+export async function signIn(_: ActionState, formData: FormData): Promise<ActionState> {
+  let email = String(formData.get('email') ?? '').trim();
+  let password = String(formData.get('password') ?? '');
+  // One-tap demo accounts: the password is filled in here, so it is never in the page.
+  const demo = String(formData.get('demo') ?? '');
+  if (demo && devToolsEnabled() && DEMO_ACCOUNTS.some((a) => a.email === demo)) {
+    email = demo;
+    password = process.env.LEDGER_DEMO_PASSWORD ?? 'tally-demo-2026';
+  }
+  if (!email || !password) return { status: 'error', message: 'Enter your email and password.' };
+  let pair: TokenPair;
+  try {
+    const h = await headers();
+    // Pass the visitor's address on, so the API's per-IP login limit counts
+    // people, not this server (the API trusts it via TRUST_PROXY).
+    const ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || h.get('x-real-ip') || undefined;
+    pair = await request<TokenPair>(
+      { kind: 'none' },
+      'POST',
+      '/v1/auth/login',
+      { email, password, device: `Web dashboard · ${(h.get('user-agent') ?? 'browser').slice(0, 60)}` },
+      undefined,
+      ip ? { 'X-Forwarded-For': ip } : undefined,
+    );
+  } catch (err) {
+    if (err instanceof ApiError && err.code === 'invalid_credentials') return { status: 'error', message: 'That email and password don’t match.' };
+    if (err instanceof ApiError && err.code === 'rate_limited') return { status: 'error', message: 'Too many attempts. Wait a few minutes and try again.' };
+    return fail(err);
+  }
+  writeSession(await cookies(), pair);
+  redirect('/');
+}
+
+export async function signOut() {
+  const jar = await cookies();
+  const refreshToken = jar.get(REFRESH_COOKIE)?.value;
+  // Revoke server-side too: deleting cookies alone would leave the token valid.
+  if (refreshToken) await anonymous.post('/v1/auth/logout', { refreshToken }).catch(() => undefined);
+  clearSession(jar);
+  redirect('/welcome');
+}
+
+// ---- Money movements -----------------------------------------------------------
+// Every form carries an Idempotency-Key generated in the browser when the form
+// is rendered, so a double-click or a retried submission is the *same*
+// request to the API and can't pay out twice.
+
+export async function withdraw(_: ActionState<Withdrawal>, formData: FormData): Promise<ActionState<Withdrawal>> {
+  const currency = String(formData.get('currency'));
+  const key = String(formData.get('idempotencyKey'));
+  const amount = parseMajorInput(String(formData.get('amount') ?? ''), currency);
+  if (!CURRENCIES.has(currency) || !KEY.test(key)) return { status: 'error', message: 'Invalid request.' };
+  if (!amount) return { status: 'error', message: 'Enter an amount greater than zero.' };
+  try {
+    const w = await asVendor.post<Withdrawal>(`/v1/me/withdrawals`, { currency, amount }, key);
+    refresh();
+    const message =
+      w.status === 'failed'
+        ? 'Paystack declined the transfer, so your balance was not touched.'
+        : w.status === 'unknown'
+          ? "We're confirming this one with Paystack. Your funds are held safely meanwhile."
+          : 'Withdrawal on its way to your bank.';
+    return { status: w.status === 'failed' ? 'error' : 'ok', message, data: w };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function requestQuote(_: ActionState<Quote>, formData: FormData): Promise<ActionState<Quote>> {
+  const from = String(formData.get('from'));
+  const to = String(formData.get('to'));
+  const amount = parseMajorInput(String(formData.get('amount') ?? ''), from);
+  if (!CURRENCIES.has(from) || !CURRENCIES.has(to)) return { status: 'error', message: 'Pick two currencies.' };
+  if (from === to) return { status: 'error', message: 'Pick two different currencies.' };
+  if (!amount) return { status: 'error', message: 'Enter an amount greater than zero.' };
+  try {
+    return { status: 'ok', data: await asVendor.post<Quote>(`/v1/me/fx-quotes`, { from, to, amount }) };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function convert(_: ActionState<Quote>, formData: FormData): Promise<ActionState<Quote>> {
+  const quoteId = String(formData.get('quoteId'));
+  const key = String(formData.get('idempotencyKey'));
+  if (!KEY.test(key)) return { status: 'error', message: 'Invalid request.' };
+  try {
+    const q = await asVendor.post<Quote>(`/v1/me/fx-conversions`, { quoteId }, key);
+    refresh();
+    return { status: 'ok', message: 'Converted.', data: q };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// ---- Demo tools (fake Paystack only) -------------------------------------------
+
+function requireDevTools() {
+  if (!devToolsEnabled()) throw new Error('Dev tools are disabled');
+}
+
+const PRICES = [850_000, 1_250_000, 1_800_000, 2_450_000, 3_200_000, 4_500_000];
+
+/** Runs a whole sale: order → Paystack charge + webhook → worker → fulfilment. */
+export async function simulateSale(): Promise<ActionState> {
+  requireDevTools();
+  try {
+    const vendorId = (await me.profile()).id;
+    const amount = String(PRICES[Math.floor(Math.random() * PRICES.length)]);
+    const order = await asMarketplace.post<{ id: string; paystackReference: string }>(
+      '/v1/orders',
+      { vendorId, currency: 'NGN', amount, buyerEmail: 'demo.buyer@example.com' },
+      crypto.randomUUID(),
+    );
+    await asMarketplace.post(`/dev/paystack/charges/${order.paystackReference}/succeed`, { deliveries: 2 });
+    await asMarketplace.post('/dev/jobs/run', {});
+    await asMarketplace.post(`/v1/orders/${order.id}/fulfil`, {}, crypto.randomUUID());
+    refresh();
+    return { status: 'ok', message: 'Sale settled. It’s in your refund window now.' };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Pretends 8 days have passed so refund windows close and payouts release. */
+export async function fastForward(): Promise<ActionState> {
+  requireDevTools();
+  await accessToken();
+  try {
+    const res = await asMarketplace.post<{ payoutsReleased: number }>('/dev/jobs/run', { now: new Date(Date.now() + 8 * 86_400_000).toISOString() });
+    refresh();
+    return { status: 'ok', message: `${res.payoutsReleased} payout${res.payoutsReleased === 1 ? '' : 's'} released.` };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Plays Paystack: settles a transfer, then runs the webhook worker. */
+export async function simulateTransfer(formData: FormData) {
+  requireDevTools();
+  await accessToken();
+  const id = String(formData.get('withdrawalId'));
+  const outcome = String(formData.get('outcome'));
+  if (!['success', 'failed'].includes(outcome)) return;
+  await asMarketplace.post(`/dev/paystack/transfers/${id}/${outcome}`, {});
+  await asMarketplace.post('/dev/jobs/run', {});
+  refresh();
+}
