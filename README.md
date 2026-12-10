@@ -201,7 +201,7 @@ Create a Redis database in **eu-central-1** and copy its `rediss://default:…@�
 ### 3. Render (API)
 
 1. *New → Blueprint*, pick this repository. Render reads [`render.yaml`](render.yaml).
-2. Fill in the prompted values: `DATABASE_URL` (Neon pooled), `MIGRATION_DATABASE_URL` (Neon direct), `REDIS_URL` (Upstash). `JWT_SECRET` is generated for you.
+2. Fill in the prompted values: `DATABASE_URL` (Neon pooled), `MIGRATION_DATABASE_URL` (Neon direct), `REDIS_URL` (Upstash). `JWT_SECRET` is generated for you. Paste only the URL itself: no variable name, and no quotes (`.env.local` wraps values in quotes; the API strips them, but older builds crash with `ENOTFOUND base`).
 3. Deploy. The first boot creates the schema. Check `https://<service>.onrender.com/health/ready` shows `"postgres":true,"redis":true`.
 
 ### 4. Demo data (from your computer, once)

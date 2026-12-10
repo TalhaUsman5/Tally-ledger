@@ -27,6 +27,32 @@ export const CONFIG = Symbol('CONFIG');
 /** Secret used to sign simulated webhooks in fake mode. Never used in live mode. */
 export const FAKE_PAYSTACK_SECRET = 'sk_test_fake_paystack_secret';
 
+/**
+ * Connection strings pasted into a host's settings often carry the quotes from
+ * a .env file, or a stray space. Strip those, then insist on a real URL: a
+ * malformed one otherwise fails later as a baffling DNS error ("ENOTFOUND base").
+ * Never echoes the value, which holds a password.
+ */
+export function connectionUrl(name: string, raw: string | undefined, schemes: string[]): string | undefined {
+  if (raw === undefined) return undefined;
+  let value = raw.trim();
+  const quoted = /^(["'])(.*)\1$/s.exec(value);
+  if (quoted) value = quoted[2]!.trim();
+  if (value === '') return undefined;
+  let scheme: string;
+  try {
+    scheme = new URL(value).protocol.replace(/:$/, '');
+  } catch {
+    throw new Error(`${name} is not a valid URL. Paste only the connection string, without the variable name.`);
+  }
+  if (!schemes.includes(scheme)) {
+    throw new Error(`${name} must start with ${schemes.map((s) => `${s}://`).join(' or ')}, got ${scheme}://`);
+  }
+  return value;
+}
+
+const PG = ['postgres', 'postgresql'];
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const mode = env.PAYSTACK_MODE ?? 'fake';
   if (mode !== 'fake' && mode !== 'live') {
@@ -48,7 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (pushMode !== 'fake' && pushMode !== 'expo') throw new Error(`PUSH_MODE must be "fake" or "expo", got "${pushMode}"`);
   return {
     port: Number(env.PORT ?? 3000),
-    databaseUrl: env.DATABASE_URL ?? 'postgres://ledger:ledger@localhost:5433/ledger',
+    databaseUrl: connectionUrl('DATABASE_URL', env.DATABASE_URL, PG) ?? 'postgres://ledger:ledger@localhost:5433/ledger',
     paystackMode: mode,
     paystackSecretKey: secret,
     paystackBaseUrl: env.PAYSTACK_BASE_URL ?? 'https://api.paystack.co',
@@ -59,7 +85,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     jwtSecret,
     accessTokenTtlSeconds: Number(env.ACCESS_TOKEN_TTL_SECONDS ?? 900),
     refreshTokenTtlSeconds: Number(env.REFRESH_TOKEN_TTL_SECONDS ?? 30 * 86_400),
-    redisUrl: env.REDIS_URL ?? 'redis://localhost:6380/0',
+    redisUrl: connectionUrl('REDIS_URL', env.REDIS_URL, ['redis', 'rediss']) ?? 'redis://localhost:6380/0',
     pushMode,
     expoAccessToken: env.EXPO_ACCESS_TOKEN || undefined,
     trustProxy: env.TRUST_PROXY || undefined,
@@ -69,3 +95,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       .filter(Boolean),
   };
 }
+
+/** The direct (unpooled) connection for migrations, falling back to the app's own. */
+export function migrationUrl(config: AppConfig, env: NodeJS.ProcessEnv = process.env): string {
+  return (
+    connectionUrl('MIGRATION_DATABASE_URL', env.MIGRATION_DATABASE_URL, PG) ??
+    connectionUrl('DATABASE_URL_UNPOOLED', env.DATABASE_URL_UNPOOLED, PG) ??
+    config.databaseUrl
+  );
+}
+
