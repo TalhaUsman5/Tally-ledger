@@ -248,6 +248,24 @@ API keys authenticate a marketplace (role `service`). People get user accounts: 
 - **Authorisation:** routes are closed by default (service only) and opened per role with `@Access(...)`. Vendors reach only `/v1/me/*`, where the vendor comes from the token, so there is no id in the path to swap (no IDOR). Ops and admin reach `/v1/ops/*`. Tenant isolation applies to every role.
 - **Idempotency per principal:** a user's `Idempotency-Key` is scoped to that user, so two vendors can't collide on, or replay, each other's keys.
 
+### Sign in with Google (OIDC)
+
+Stores are onboarded by the marketplace, so there is no public sign-up: Google is a second way for an *invited* user to prove who they are, plus a demo-only sandbox.
+
+```
+browser ──/auth/google──▶ dashboard: state, nonce, PKCE verifier → httpOnly cookie (path /auth/google, 10 min)
+        ──302──▶ Google consent ──302 ?code&state──▶ /auth/google/callback: state matches cookie?
+dashboard ──POST /v1/auth/google {code, verifier, nonce, redirectUri}──▶ API
+API ──code + client secret + verifier──▶ Google token endpoint ──▶ ID token
+API verifies the ID token (RS256 vs Google's JWKS, iss, aud = our client id, exp, nonce) → link or create → our own token pair
+```
+
+- **Who holds what:** the client secret lives only in the API. The browser carries a one-time code; without the PKCE verifier (in this browser's httpOnly cookie) and the secret, a stolen code is useless. `state` stops a forged callback (login CSRF); `nonce` stops an ID token from another sign-in being replayed into this one.
+- **Linking:** identities are keyed by Google's stable `sub` in `user_identities`, never by email, because addresses change hands. The first sign-in links to an existing user only if Google says the email is **verified**; an unverified email is refused outright, since it would let anyone claim an invited user's account. A user can have one Google account; a different one presenting the same email gets 409.
+- **Sandbox stores (demo only):** if no user matches and the tenant has `sandbox_signups` (the demo marketplace does; a real one wouldn't), the API creates a store flagged `sandbox`, a Google-only user (no password) and two months of sample history through the same ledger import as the demo seed, all in one transaction. It runs only with the fake payment provider, is capped per tenant (`SANDBOX_STORE_LIMIT`) and per IP (5 a day), and takes the tenant row `FOR NO KEY UPDATE`, which serialises creations so the cap holds without blocking the tenant's other writes (their foreign keys take `KEY SHARE`).
+- **Races:** a transaction-scoped advisory lock on the Google `sub` serialises concurrent first sign-ins (double click, two tabs), so one account is never linked twice or given two stores; a test fires four at once.
+- **Not done:** the mobile app (Google no longer allows sign-in inside Expo Go; it needs a development build and an Android client id), and account settings to unlink Google or add a password.
+
 ## 15. Rate limiting with Redis
 
 Fixed-window counters in Redis, incremented and given their expiry atomically by one Lua script. Login: 5 attempts per 15 minutes per email and 30 per IP; a successful login clears the email counter. Withdrawals: 10 per hour per vendor. Limited requests get 429 with `Retry-After`, and a 429 is never stored as an idempotency key's answer, so the retry after the wait goes through.

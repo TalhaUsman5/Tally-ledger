@@ -136,6 +136,34 @@ export class PostJournalDto {
 
 // ---- Auth and users ----------------------------------------------------------------
 
+export class GoogleSignInDto {
+  @ApiProperty({ description: 'The one-time authorization code Google returned to the redirect URI' })
+  @IsString()
+  @Length(1, 2048)
+  code: string;
+
+  @ApiProperty({ description: 'PKCE code verifier generated when the sign-in started' })
+  @IsString()
+  @Length(43, 128)
+  codeVerifier: string;
+
+  @ApiProperty({ example: 'https://tally-ledger-sepia.vercel.app/auth/google/callback' })
+  @IsString()
+  @Length(1, 500)
+  redirectUri: string;
+
+  @ApiProperty({ description: 'Nonce sent in the authorization request; must match the ID token' })
+  @IsString()
+  @Length(16, 256)
+  nonce: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  @Length(1, 200)
+  device?: string;
+}
+
 export class LoginDto {
   @ApiProperty({ example: 'adire@tally.demo' })
   @IsEmail()

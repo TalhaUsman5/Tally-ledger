@@ -17,6 +17,11 @@ export interface AppConfig {
   trustProxy: string | undefined;
   /** Browser origins allowed to call the API (native apps don't need CORS). */
   corsOrigins: string[];
+  /** Google OAuth client; Google sign-in is off unless both are set. */
+  googleClientId: string | undefined;
+  googleClientSecret: string | undefined;
+  /** Cap on self-serve sandbox stores per tenant (Google sign-in, demo only). */
+  sandboxStoreLimit: number;
 }
 
 /** Dev-only signing secret. Production refuses to start without JWT_SECRET. */
@@ -93,6 +98,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       .split(',')
       .map((o) => o.trim())
       .filter(Boolean),
+    googleClientId: env.GOOGLE_CLIENT_ID?.trim() || undefined,
+    googleClientSecret: env.GOOGLE_CLIENT_SECRET?.trim() || undefined,
+    sandboxStoreLimit: Number(env.SANDBOX_STORE_LIMIT ?? 200),
   };
 }
 

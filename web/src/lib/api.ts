@@ -86,6 +86,8 @@ export interface Vendor {
   createdAt: string;
   payoutHoldSeconds: number;
   commissionBps: number;
+  /** A self-serve demo store (Google sign-in), filled with sample history. */
+  sandbox?: boolean;
 }
 
 export interface Balance {

@@ -36,3 +36,8 @@ services:
       # Render's proxy sits in front of the app: trust exactly one hop.
       - key: TRUST_PROXY
         value: "1"
+      # Optional: Sign in with Google (Google Cloud OAuth client, type Web application)
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false

@@ -47,5 +47,5 @@ function toWelcome(request: NextRequest, ended = false) {
 }
 
 export const config = {
-  matcher: ['/((?!welcome|_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/((?!welcome|auth/google|_next/static|_next/image|favicon.ico).*)'],
 };

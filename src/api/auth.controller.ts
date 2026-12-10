@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthService } from '../auth/auth.service.js';
 import { Access, type AppRequest, CurrentTenant, Public, type Tenant } from '../common/http.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
-import { CreateUserDto, LoginDto, LogoutDto, RefreshDto } from './dto.js';
+import { CreateUserDto, GoogleSignInDto, LoginDto, LogoutDto, RefreshDto } from './dto.js';
 @ApiTags('auth')
 @Controller('v1/auth')
 export class AuthController {
@@ -19,6 +19,18 @@ export class AuthController {
   @ApiBody({ type: LoginDto })
   login(@Body() body: LoginDto, @Req() req: AppRequest) {
     return this.auth.login(body.email, body.password, { ip: req.ip ?? 'unknown', device: body.device });
+  }
+
+  @Public()
+  @Post('google')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Sign in with Google (OIDC authorization code + PKCE). Links an invited user by verified email, or opens a sandbox store where the marketplace allows it.',
+  })
+  @ApiBody({ type: GoogleSignInDto })
+  google(@Body() body: GoogleSignInDto, @Req() req: AppRequest) {
+    const { device, ...exchange } = body;
+    return this.auth.googleSignIn(exchange, { ip: req.ip ?? 'unknown', device });
   }
 
   @Public()

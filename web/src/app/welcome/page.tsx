@@ -4,11 +4,14 @@ import { Suspense } from 'react';
 import { Logo } from '@/components/logo';
 import { SignInForm } from '@/components/sign-in-form';
 import { DEMO_ACCOUNTS } from '@/lib/demo';
+import { GOOGLE_ERRORS, googleClientId } from '@/lib/google';
 import { devToolsEnabled } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Welcome' };
 
-export default function WelcomePage({ searchParams }: { searchParams: Promise<{ ended?: string }> }) {
+type Params = Promise<{ ended?: string; google?: string }>;
+
+export default function WelcomePage({ searchParams }: { searchParams: Params }) {
   return (
     <main className="grid min-h-dvh lg:grid-cols-2">
       <section className="relative flex flex-col overflow-hidden bg-gradient-to-b from-[#dff3ea] via-[#eaf6f1] to-[#f7ede4] px-6 pt-10 pb-8 sm:px-12 lg:justify-between lg:py-14">
@@ -33,7 +36,7 @@ export default function WelcomePage({ searchParams }: { searchParams: Promise<{ 
           <Suspense>
             <EndedNotice searchParams={searchParams} />
           </Suspense>
-          <SignInForm demoAccounts={devToolsEnabled() ? DEMO_ACCOUNTS : []} />
+          <SignInForm demoAccounts={devToolsEnabled() ? DEMO_ACCOUNTS : []} google={Boolean(googleClientId())} sandboxHint={devToolsEnabled()} />
           <p className="mt-8 flex items-start gap-2 text-xs text-subtle">
             <ShieldCheck className="mt-0.5 size-4 shrink-0 text-brand-600" aria-hidden />
             Your session lives in secure cookies this page’s scripts can’t read. The ledger checks every request against your own account.
@@ -44,11 +47,13 @@ export default function WelcomePage({ searchParams }: { searchParams: Promise<{ 
   );
 }
 
-async function EndedNotice({ searchParams }: { searchParams: Promise<{ ended?: string }> }) {
-  if ((await searchParams).ended !== '1') return null;
+async function EndedNotice({ searchParams }: { searchParams: Params }) {
+  const { ended, google } = await searchParams;
+  const message = google ? (GOOGLE_ERRORS[google] ?? GOOGLE_ERRORS.failed) : ended === '1' ? 'Your session ended. Please sign in again.' : null;
+  if (!message) return null;
   return (
     <p role="status" className="mt-4 rounded-2xl bg-[#fff1e5] px-3 py-2.5 text-sm text-[#8a3b00]">
-      Your session ended. Please sign in again.
+      {message}
     </p>
   );
 }

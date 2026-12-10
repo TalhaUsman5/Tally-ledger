@@ -5,7 +5,7 @@ A multi-currency **double-entry ledger** for a marketplace, built with **NestJS,
 It is built so that **money cannot be created, lost or moved twice**, even under concurrent requests, client retries, duplicate webhooks, provider timeouts and crashes.
 
 ```
-67 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
+76 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
 ```
 
 ## Highlights
@@ -19,6 +19,7 @@ It is built so that **money cannot be created, lost or moved twice**, even under
 - **Multi-currency:** single-currency accounts, per-currency balancing, FX quotes posted through trading accounts, exact `bigint` arithmetic.
 - **Reconciliation endpoint** that checks the ledger against itself and against the operational tables.
 - **Auth & RBAC:** 15-minute JWTs plus rotating refresh tokens with reuse detection; roles `vendor`, `ops`, `admin` and `service` (API keys); vendors only ever reach `/v1/me/*`, so there is no vendor id to tamper with.
+- **Sign in with Google (OAuth 2.0 / OIDC):** authorization code + PKCE, `state` and `nonce`, ID token verified server-side against Google's keys; links invited users by Google-verified email only, and gives unknown accounts a private sandbox store on the demo.
 - **Redis** for login and withdrawal rate limits (fails open, never holds money state).
 - **Push notifications** from the transactional outbox: a notification exists only if the money moved; delivery runs outside transactions with leases and Expo receipt checks.
 - **Shipping:** Dockerfiles (non-root, health checks), a production compose stack with a migration release step, and GitHub Actions CI for API, web, mobile and images.
@@ -74,7 +75,7 @@ npm run db:migrate
 npm run db:seed      # demo tenant, API key: sk_dev_marketplace_demo
 npm run dev          # http://localhost:3000, API docs at /docs
 npm run demo         # in another terminal: narrated end-to-end walkthrough
-npm test             # 67 tests against the ledger_test database
+npm test             # 76 tests against the ledger_test database
 ```
 
 By default Paystack runs in **fake mode**: an in-memory double plus `/dev/*` endpoints that simulate the buyer paying and transfers or refunds resolving, delivering properly **signed** webhooks through the real verification path. Set `PAYSTACK_MODE=live` and a test-mode `PAYSTACK_SECRET_KEY` to use the real API.
@@ -134,7 +135,8 @@ src/payments/          Paystack client (HTTP + fake), webhook signatures
 src/webhooks/          ingest-then-process webhook pipeline
 src/recon/             reconciliation checks and exceptions
 src/jobs/              background workers (SKIP LOCKED / leases)
-src/auth/              JWT + refresh tokens, scrypt passwords, Redis rate limiter
+src/auth/              JWT + refresh tokens, Google OIDC, scrypt passwords, Redis rate limiter
+src/demo/              demo history import, shared by the seed and sandbox stores
 src/notifications/     outbox → notifications → Expo push, receipts
 test/                  ledger invariants, concurrency, e2e flows, property tests
 docs/DESIGN.md         design decisions and trade-offs
@@ -225,6 +227,14 @@ The seed scripts refuse to run against a remote database with the development ke
 1. *Add New → Project*, import this repository, set **Root Directory** to `web`.
 2. Environment variables: `LEDGER_API_URL=https://<service>.onrender.com`, `LEDGER_API_KEY=<the key from step 4>`, `LEDGER_DEV_TOOLS=true` (shows the demo controls and one-tap demo sign-ins).
 3. Deploy, then open the site and sign in with a demo store.
+
+### 5b. Sign in with Google (optional)
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → create a project → *APIs & Services → OAuth consent screen*: External, app name, your email; scopes `openid`, `email`, `profile`. Publish it (basic scopes need no review), or keep it in Testing and add test users.
+2. *Credentials → Create credentials → OAuth client ID*, type **Web application**. Authorised redirect URIs: `https://<your-vercel-site>/auth/google/callback` and `http://localhost:3001/auth/google/callback`.
+3. Render: set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Vercel: set `GOOGLE_CLIENT_ID` only (the secret never leaves the API), then redeploy.
+
+Invited users (matching, Google-verified email) are linked to their store. Anyone else gets a private sandbox store with two months of sample sales, because the demo marketplace has `sandbox_signups` on (`npm run db:seed` sets it). See [DESIGN.md §14](docs/DESIGN.md#14-users-auth-and-roles).
 
 ### 6. Keep it warm
 

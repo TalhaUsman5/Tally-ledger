@@ -44,7 +44,18 @@ async function Home({ searchParams }: { searchParams: PageProps<'/'>['searchPara
     <div className="space-y-6">
       <header>
         <p className="text-sm font-medium text-brand-700">{greeting()},</p>
-        <h1 className="text-2xl font-extrabold tracking-tight">{vendor.name}</h1>
+        <h1 className="flex flex-wrap items-center gap-2 text-2xl font-extrabold tracking-tight">
+          {vendor.name}
+          {vendor.sandbox && (
+            <span className="rounded-full bg-[#fff1e5] px-2.5 py-0.5 text-xs font-bold tracking-normal text-[#8a3b00]">Sandbox</span>
+          )}
+        </h1>
+        {sp.welcome === 'sandbox' && vendor.sandbox && (
+          <p role="status" className="mt-3 rounded-2xl bg-brand-50 px-4 py-3 text-sm text-brand-900 ring-1 ring-brand-200">
+            Welcome to your sandbox store. It comes with two months of sample sales, payouts and withdrawals, all real ledger
+            entries. Try <strong>Simulate a sale</strong>, then skip ahead to see it land.
+          </p>
+        )}
       </header>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.25fr_1fr]">

@@ -9,9 +9,10 @@ import { DEMO_API_KEY } from './demo-constants.js';
 const db = new Database(loadConfig().databaseUrl);
 try {
   const tenant = await db.sql.one<{ id: string }>(
-    `INSERT INTO tenants (name, api_key_hash, commission_bps, payout_hold_seconds)
-     VALUES ('Demo Marketplace', $1, 1000, 604800)
-     ON CONFLICT (api_key_hash) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+    // sandbox_signups: unknown Google accounts get a sandbox store (demo only).
+    `INSERT INTO tenants (name, api_key_hash, commission_bps, payout_hold_seconds, sandbox_signups)
+     VALUES ('Demo Marketplace', $1, 1000, 604800, true)
+     ON CONFLICT (api_key_hash) DO UPDATE SET name = EXCLUDED.name, sandbox_signups = true RETURNING id`,
     [sha256(DEMO_API_KEY)],
   );
   console.log(`tenant  ${tenant.id}`);

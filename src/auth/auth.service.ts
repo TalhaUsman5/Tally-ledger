@@ -5,6 +5,8 @@ import { AppError, Errors } from '../common/errors.js';
 import { sha256 } from '../common/hash.js';
 import { type AppConfig, CONFIG } from '../config.js';
 import { Database, type Sql } from '../db/database.js';
+import { SandboxService } from '../demo/sandbox.service.js';
+import { GOOGLE_OIDC, type GoogleCodeExchange, type GoogleOidc } from './google.js';
 import { DUMMY_HASH, hashPassword, verifyPassword } from './passwords.js';
 import { RateLimiter } from './rate-limiter.js';
 
@@ -32,7 +34,7 @@ interface UserRow {
   id: string;
   tenant_id: string;
   email: string;
-  password_hash: string;
+  password_hash: string | null; // null: signs in with Google only
   role: Role;
   vendor_id: string | null;
   disabled_at: Date | null;
@@ -53,6 +55,8 @@ const AUDIENCE = 'ledger-api';
 const REUSE_GRACE_MS = 30_000;
 const LOGIN_PER_EMAIL = { max: 5, windowSeconds: 15 * 60 };
 const LOGIN_PER_IP = { max: 30, windowSeconds: 15 * 60 };
+const GOOGLE_PER_IP = { max: 30, windowSeconds: 15 * 60 };
+const SANDBOX_PER_IP = { max: 5, windowSeconds: 24 * 3600 };
 
 /**
  * Access tokens: short-lived (15 min) HS256 JWTs, verified without a database
@@ -72,6 +76,8 @@ export class AuthService {
     @Inject(CONFIG) private readonly config: AppConfig,
     @Inject(Database) private readonly db: Database,
     @Inject(RateLimiter) private readonly limiter: RateLimiter,
+    @Inject(SandboxService) private readonly sandbox: SandboxService,
+    @Inject(GOOGLE_OIDC) private readonly google: GoogleOidc | null,
   ) {
     this.key = new TextEncoder().encode(config.jwtSecret);
   }
@@ -108,6 +114,57 @@ export class AuthService {
     }
     await this.limiter.reset(`login:email:${email}`);
     return this.db.tx((sql) => this.issue(sql, user, randomUUID(), ctx.device));
+  }
+
+  /**
+   * Sign in with Google. The Google account (by its stable `sub`) is linked to
+   * a user the first time: an invited user with the same, Google-verified email,
+   * or, where the tenant allows it, a new sandbox store. Never by an unverified
+   * email, which would let anyone claim an invited user's account.
+   */
+  async googleSignIn(input: GoogleCodeExchange, ctx: { ip: string; device?: string }): Promise<TokenPair & { sandboxCreated: boolean }> {
+    if (!this.google) throw new AppError(404, 'google_disabled', 'Google sign-in is not enabled');
+    await this.limiter.hit({ key: `google:ip:${ctx.ip}`, ...GOOGLE_PER_IP });
+    const g = await this.google.exchange(input);
+    if (!g.emailVerified) {
+      throw new AppError(403, 'google_email_unverified', 'Your Google account’s email address is not verified.');
+    }
+
+    return this.db.tx(async (sql) => {
+      // Serialise concurrent first sign-ins of one Google account (double
+      // clicks, two tabs), so it can never be linked twice or get two stores.
+      await sql.exec(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`google:${g.subject}`]);
+
+      let sandboxCreated = false;
+      let user = await sql.maybeOne<UserRow>(
+        `UPDATE user_identities i SET last_used_at = now() FROM users u
+         WHERE i.provider = 'google' AND i.subject = $1 AND u.id = i.user_id RETURNING u.*`,
+        [g.subject],
+      );
+      if (!user) {
+        user = await sql.maybeOne<UserRow>(`SELECT * FROM users WHERE email = $1 FOR UPDATE`, [g.email]);
+        if (user) {
+          const linked = await sql.maybeOne(`SELECT 1 FROM user_identities WHERE user_id = $1 AND provider = 'google'`, [user.id]);
+          if (linked) throw new AppError(409, 'google_account_mismatch', 'This account is linked to a different Google account.');
+        } else {
+          await this.limiter.hit({ key: `sandbox:ip:${ctx.ip}`, ...SANDBOX_PER_IP });
+          const store = await this.sandbox.create(sql, g);
+          user = await sql.one<UserRow>(
+            `INSERT INTO users (tenant_id, email, password_hash, role, vendor_id, display_name)
+             VALUES ($1, $2, NULL, 'vendor', $3, $4) RETURNING *`,
+            [store.tenantId, g.email, store.vendorId, g.name],
+          );
+          sandboxCreated = true;
+        }
+        await sql.exec(`INSERT INTO user_identities (provider, subject, user_id, email) VALUES ('google', $1, $2, $3)`, [
+          g.subject,
+          user.id,
+          g.email,
+        ]);
+      }
+      if (user.disabled_at) throw Errors.unauthorized('This account has been disabled', 'account_disabled');
+      return { ...(await this.issue(sql, user, randomUUID(), ctx.device)), sandboxCreated };
+    });
   }
 
   /** Rotates a refresh token. Reuse of a rotated token revokes the sign-in. */

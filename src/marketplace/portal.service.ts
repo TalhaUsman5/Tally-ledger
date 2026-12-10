@@ -22,7 +22,7 @@ export class PortalService {
   }
 
   async vendor(tenantId: string, vendorId: string) {
-    const v = await this.db.sql.maybeOne<VendorRow & { payout_hold_seconds: number; commission_bps: number }>(
+    const v = await this.db.sql.maybeOne<VendorRow & { sandbox: boolean; payout_hold_seconds: number; commission_bps: number }>(
       `SELECT v.*, t.payout_hold_seconds, t.commission_bps FROM vendors v JOIN tenants t ON t.id = v.tenant_id
        WHERE v.id = $1 AND v.tenant_id = $2`,
       [vendorId, tenantId],
@@ -35,6 +35,7 @@ export class PortalService {
       createdAt: v.created_at.toISOString(),
       payoutHoldSeconds: v.payout_hold_seconds,
       commissionBps: v.commission_bps,
+      sandbox: v.sandbox,
     };
   }
 

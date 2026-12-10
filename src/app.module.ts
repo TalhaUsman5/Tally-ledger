@@ -10,6 +10,8 @@ import { OrdersController, VendorsController } from './api/marketplace.controlle
 import { AllExceptionsFilter } from './common/errors.js';
 import { AuthGuard, Public } from './common/http.js';
 import { AuthService } from './auth/auth.service.js';
+import { GOOGLE_OIDC, GoogleOidc } from './auth/google.js';
+import { SandboxService } from './demo/sandbox.service.js';
 import { RateLimiter } from './auth/rate-limiter.js';
 import { type AppConfig, CONFIG } from './config.js';
 import { Database } from './db/database.js';
@@ -86,6 +88,13 @@ class HealthController {
     ReconService,
     JobsService,
     AuthService,
+    SandboxService,
+    {
+      provide: GOOGLE_OIDC,
+      inject: [CONFIG],
+      useFactory: (c: AppConfig) =>
+        c.googleClientId && c.googleClientSecret ? new GoogleOidc({ clientId: c.googleClientId, clientSecret: c.googleClientSecret }) : null,
+    },
     RateLimiter,
     NotificationsService,
     {
