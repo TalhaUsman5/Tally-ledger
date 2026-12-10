@@ -202,8 +202,11 @@ async function apply(sql: Sql, tenantId: string, e: Event): Promise<void> {
       ], { orderId: o.id });
       await sql.exec(
         `INSERT INTO payout_holds (id, tenant_id, order_id, vendor_id, currency, settled_amount, vendor_amount, commission_amount, release_at, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending')`,
-        [randomUUID(), tenantId, o.id, o.vendorId, o.currency, o.amount.toString(), (o.amount - commission).toString(), commission.toString(), new Date(e.at.getTime() + HOLD_DAYS * DAY)],
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'infinity', 'pending')`,
+        // release_at is parked at 'infinity' while history is imported: a running API's
+        // payout job would otherwise release these back-dated holds before the seed's own
+        // refund and release events reach them. finishHolds() restores the real dates.
+        [randomUUID(), tenantId, o.id, o.vendorId, o.currency, o.amount.toString(), (o.amount - commission).toString(), commission.toString()],
       );
       await sql.exec(`UPDATE orders SET status = 'settled', settled_at = $2 WHERE id = $1`, [o.id, e.at]);
       return;
@@ -261,7 +264,7 @@ async function apply(sql: Sql, tenantId: string, e: Event): Promise<void> {
           { accountId: (await acct(vendorAvailableAccount(o.vendorId), o.currency)).id, amount: -amount },
         ], { holdId: hold.id, orderId: o.id });
       }
-      await sql.exec(`UPDATE payout_holds SET status = 'released', released_at = $2 WHERE id = $1`, [hold.id, e.at]);
+      await sql.exec(`UPDATE payout_holds SET status = 'released', released_at = $2, release_at = $2 WHERE id = $1`, [hold.id, e.at]);
       return;
     }
     case 'withdraw': {
@@ -321,6 +324,16 @@ async function apply(sql: Sql, tenantId: string, e: Event): Promise<void> {
   }
 }
 
+/** Gives holds the seed didn't release their real release date (settlement + hold period). */
+async function finishHolds(db: Database, tenantId: string): Promise<void> {
+  await db.sql.exec(
+    `UPDATE payout_holds h SET release_at = o.settled_at + make_interval(days => $2)
+       FROM orders o
+      WHERE o.id = h.order_id AND h.tenant_id = $1 AND h.status = 'pending' AND h.release_at = 'infinity'`,
+    [tenantId, HOLD_DAYS],
+  );
+}
+
 const db = new Database(loadConfig().databaseUrl);
 try {
   const tenant = await db.sql.maybeOne<{ id: string }>(`SELECT id FROM tenants WHERE api_key_hash = $1`, [sha256(DEMO_API_KEY)]);
@@ -345,6 +358,7 @@ try {
     const order = { order: 0, charge: 1, settle: 2, refund: 3, release: 4, fx: 5, withdraw: 6 } as const;
     events.sort((a, b) => a.at.getTime() - b.at.getTime() || order[a.type] - order[b.type]);
     for (const e of events) await db.tx((sql) => apply(sql, tenant.id, e));
+    await finishHolds(db, tenant.id);
     console.log(`Imported ${events.length} events for ${VENDORS.length} vendors.`);
   }
 
