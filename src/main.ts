@@ -12,7 +12,7 @@ async function bootstrap() {
   // session-scoped, so behind a transaction pooler (Neon's pooled URL, PgBouncer)
   // point MIGRATION_DATABASE_URL at a direct connection.
   if (process.env.MIGRATE_ON_START === 'true') {
-    const applied = await runMigrations(process.env.MIGRATION_DATABASE_URL || config.databaseUrl);
+    const applied = await runMigrations(process.env.MIGRATION_DATABASE_URL || process.env.DATABASE_URL_UNPOOLED || config.databaseUrl);
     new Logger('Migrations').log(applied.length ? `applied ${applied.join(', ')}` : 'schema up to date');
   }
   // rawBody: webhook signatures are computed over the exact bytes received.

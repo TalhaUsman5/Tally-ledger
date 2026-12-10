@@ -11,3 +11,8 @@ web/web/
 mobile/LICENSE
 mobile/AGENTS.md
 web/AGENTS.md
+.neon
+.env.local
+.env.local
+.env.*.local
+.neon

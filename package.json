@@ -22,7 +22,10 @@
     "db:seed-demo": "tsx scripts/seed-demo.ts && tsx scripts/seed-users.ts",
     "dashboard": "npm --prefix web run dev",
     "dashboard:install": "npm --prefix web install",
-    "db:seed-users": "tsx scripts/seed-users.ts"
+    "db:seed-users": "tsx scripts/seed-users.ts",
+    "neon:check": "tsx --env-file=.env.local scripts/db-check.ts",
+    "neon:migrate": "tsx --env-file=.env.local scripts/migrate.ts",
+    "neon:seed": "tsx --env-file=.env.local scripts/seed.ts && tsx --env-file=.env.local scripts/seed-demo.ts && tsx --env-file=.env.local scripts/seed-users.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",

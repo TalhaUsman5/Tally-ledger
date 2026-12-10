@@ -191,7 +191,8 @@ Keep everything in one region: every dashboard page calls the API, and every API
 ### 1. Neon (Postgres)
 
 1. Create a project in **AWS Europe Central 1 (Frankfurt)**.
-2. Copy two connection strings from *Connect*: the **pooled** one (host contains `-pooler`) for the API, and the **direct** one for migrations and seeding. Change `sslmode=require` to `sslmode=verify-full` to skip a driver warning.
+2. Copy two connection strings from *Connect*: the **pooled** one (host contains `-pooler`) for the API, and the **direct** one for migrations. Change `sslmode=require` to `sslmode=verify-full` to skip a driver warning.
+3. Optional, for running migrations and seeds from your computer: link the repo with the Neon CLI (`npm i -g neon`, `neon login`, then `neon init --org-id <org> --project-id <project> --no-config --no-agent-setup`). It writes `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct) to `.env.local`, which is gitignored and read only by the `neon:*` scripts. Check the link with `npm run neon:check`.
 
 ### 2. Upstash (Redis)
 
@@ -205,12 +206,13 @@ Create a Redis database in **eu-central-1** and copy its `rediss://default:â€¦@â
 
 ### 4. Demo data (from your computer, once)
 
-Pick a secret marketplace API key (24+ characters). Never use the development key `sk_dev_marketplace_demo` for a deployed demo: it's in this public repository.
+Render's first boot creates the schema; `npm run neon:migrate` does the same from your computer. Then pick a secret marketplace API key (24+ characters). Never use the development key `sk_dev_marketplace_demo` for a deployed demo: it's in this public repository.
 
 ```bash
 export LEDGER_API_KEY="sk_demo_$(openssl rand -hex 16)"   # keep it: Vercel needs it too
-export DATABASE_URL="<Neon direct connection string>"
-npm run db:seed && npm run db:seed-demo
+npm run neon:seed      # with .env.local from the Neon CLI (see step 1)
+# or, without the CLI:
+DATABASE_URL="<Neon connection string>" npm run db:seed && DATABASE_URL="<Neon connection string>" npm run db:seed-demo
 ```
 
 The seed scripts refuse to run against a remote database with the development key.
