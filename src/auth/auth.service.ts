@@ -121,15 +121,23 @@ export class AuthService {
         device: string | null;
         user_id: string;
         replaced_by: string | null;
-      }>(`SELECT * FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE`, [sha256(refreshToken)]);
+        expired: boolean;
+        in_grace: boolean;
+      }>(
+        // Time comparisons use the database clock, so every API instance agrees.
+        `SELECT *, expires_at <= now() AS expired,
+                (revoked_at IS NOT NULL AND now() - revoked_at < make_interval(secs => $2)) AS in_grace
+         FROM refresh_tokens WHERE token_hash = $1 FOR UPDATE`,
+        [sha256(refreshToken), REUSE_GRACE_MS / 1000],
+      );
       if (!row) return { error: 'invalid' as const };
-      if (row.expires_at.getTime() <= Date.now()) return { error: 'invalid' as const };
+      if (row.expired) return { error: 'invalid' as const };
       const user = await sql.one<UserRow>(`SELECT * FROM users WHERE id = $1`, [row.user_id]);
       if (user.disabled_at) return { error: 'invalid' as const };
       if (row.revoked_at) {
         // Signed out (revoked without a successor): just invalid, not a theft signal.
         if (!row.replaced_by) return { error: 'invalid' as const };
-        const inGrace = Date.now() - row.revoked_at.getTime() < REUSE_GRACE_MS;
+        const inGrace = row.in_grace;
         const familyLive =
           inGrace &&
           (await sql.maybeOne(`SELECT 1 FROM refresh_tokens WHERE family_id = $1 AND revoked_at IS NULL AND expires_at > now() LIMIT 1`, [
@@ -166,7 +174,13 @@ export class AuthService {
 
   async verifyAccessToken(token: string): Promise<AccessClaims> {
     try {
-      const { payload } = await jwtVerify(token, this.key, { issuer: ISSUER, audience: AUDIENCE, algorithms: ['HS256'] });
+      const { payload } = await jwtVerify(token, this.key, {
+        issuer: ISSUER,
+        audience: AUDIENCE,
+        algorithms: ['HS256'],
+        // exp is stamped by one instance and checked by another: allow for clock skew.
+        clockTolerance: 30,
+      });
       const { sub, tid, role, vid } = payload as Partial<AccessClaims>;
       if (typeof sub !== 'string' || typeof tid !== 'string' || !ROLES.includes(role as Role)) throw new Error('bad claims');
       return { sub, tid, role: role as Role, vid: typeof vid === 'string' ? vid : null };
@@ -190,10 +204,10 @@ export class AuthService {
       .sign(this.key);
 
     const refreshToken = randomBytes(32).toString('base64url');
-    const refreshExp = new Date(Date.now() + this.config.refreshTokenTtlSeconds * 1000);
-    await sql.exec(
-      `INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at, device) VALUES ($1, $2, $3, $4, $5)`,
-      [user.id, familyId, sha256(refreshToken), refreshExp, device?.slice(0, 200) ?? null],
+    const { expires_at: refreshExp } = await sql.one<{ expires_at: Date }>(
+      `INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at, device)
+       VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5) RETURNING expires_at`,
+      [user.id, familyId, sha256(refreshToken), this.config.refreshTokenTtlSeconds, device?.slice(0, 200) ?? null],
     );
     return {
       accessToken,

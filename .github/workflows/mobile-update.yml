@@ -21,12 +21,12 @@ jobs:
       run:
         working-directory: mobile
     steps:
+      # Checkout first: the default working directory (mobile/) only exists after it.
+      - uses: actions/checkout@v5
       - name: Skip without EXPO_TOKEN
         if: ${{ env.EXPO_TOKEN == '' }}
         run: echo "EXPO_TOKEN not set; skipping OTA publish."
-      - uses: actions/checkout@v4
-        if: ${{ env.EXPO_TOKEN != '' }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         if: ${{ env.EXPO_TOKEN != '' }}
         with:
           node-version: 24

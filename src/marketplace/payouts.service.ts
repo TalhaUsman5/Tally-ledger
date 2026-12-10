@@ -25,13 +25,16 @@ export class PayoutsService {
    * right now. Holds with an in-flight refund wait for it to finish.
    */
   async releaseDue(opts: { now?: Date; limit?: number; tenantId?: string } = {}): Promise<number> {
-    const now = opts.now ?? new Date();
+    // The database clock decides what is due, never an API server's clock: with
+    // several instances, skew between machines would release holds early or late.
+    // `now` is only passed by tests and the demo fast-forward.
+    const now = opts.now ?? null;
     let released = 0;
     for (let i = 0; i < (opts.limit ?? 100); i++) {
       const done = await this.db.tx(async (sql) => {
         const hold = await sql.maybeOne<PayoutHoldRow>(
           `SELECT h.* FROM payout_holds h
-           WHERE h.status = 'pending' AND h.release_at <= $1 AND ($2::uuid IS NULL OR h.tenant_id = $2)
+           WHERE h.status = 'pending' AND h.release_at <= COALESCE($1::timestamptz, now()) AND ($2::uuid IS NULL OR h.tenant_id = $2)
              AND NOT EXISTS (SELECT 1 FROM refunds r WHERE r.order_id = h.order_id
                              AND r.status IN ('pending', 'processing', 'needs_review'))
            ORDER BY h.release_at LIMIT 1 FOR UPDATE SKIP LOCKED`,

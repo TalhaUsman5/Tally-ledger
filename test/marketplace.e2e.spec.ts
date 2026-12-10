@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WithdrawalsService } from '../src/marketplace/withdrawals.service.js';
 import { Client, createTestApp, type TestApp } from './app-helpers.js';
 
@@ -405,3 +405,28 @@ describe('vendor portal read models', () => {
     expect((await c.get('/v1/vendors')).body.data.map((v: { name: string }) => v.name)).toEqual(['Portal Vendor']);
   });
 });
+
+describe('clocks across instances', () => {
+  it('releases payouts by the database clock, not an API server clock that runs fast', async () => {
+    const c = await Client.forNewTenant(t);
+    const vendorId = await c.vendor('Skewed Clock Ltd');
+    const order = await c.paidOrder(vendorId, '1000000');
+    await c.post(`/v1/orders/${order.id}/fulfil`).expect(200);
+
+    // This instance's clock is 10 days ahead. The hold is due by its clock, not by the database's.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 10 * 86_400_000 });
+    try {
+      expect((await t.jobs.runAllOnce()).payoutsReleased).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await c.balances(vendorId)).toMatchObject({ pending: '900000', available: '0' });
+
+    // Once the database's own clock passes release_at, it is released.
+    await t.db.sql.exec(`UPDATE payout_holds SET release_at = now() - interval '1 second' WHERE order_id = $1`, [order.id]);
+    expect((await t.jobs.runAllOnce()).payoutsReleased).toBeGreaterThanOrEqual(1);
+    expect(await c.balances(vendorId)).toMatchObject({ pending: '0', available: '900000' });
+    await c.expectReconciled();
+  });
+});
+
