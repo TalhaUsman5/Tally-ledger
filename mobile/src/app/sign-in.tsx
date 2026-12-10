@@ -7,7 +7,7 @@ import { ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { API_URL } from '@/lib/config';
 import { colors, font, radius, space } from '@/lib/theme';
-import { Button, Notice, Text } from '@/ui';
+import { bareInput, Button, fieldFrame, Notice, Text, useFieldFocus } from '@/ui';
 
 const DEMO = ['adire-atelier@tally.demo', 'mama-put-kitchen@tally.demo', 'ikeja-gadget-hub@tally.demo'];
 const DEMO_PASSWORD = 'tally-demo-2026';
@@ -16,6 +16,8 @@ export default function SignIn() {
   const { signIn, notice } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const emailFocus = useFieldFocus();
+  const passwordFocus = useFieldFocus();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,8 +57,9 @@ export default function SignIn() {
 
           <View style={{ gap: space.md, marginTop: space.xxl }}>
             {notice && <Notice tone="warning">{notice}</Notice>}
-            <Field icon={Mail}>
+            <Field icon={Mail} focused={emailFocus.focused}>
               <TextInput
+                {...emailFocus.focusProps}
                 value={email}
                 onChangeText={setEmail}
                 placeholder="Email"
@@ -66,11 +69,12 @@ export default function SignIn() {
                 keyboardType="email-address"
                 textContentType="username"
                 accessibilityLabel="Email"
-                style={styles.input}
+                style={[styles.input, bareInput]}
               />
             </Field>
-            <Field icon={Lock}>
+            <Field icon={Lock} focused={passwordFocus.focused}>
               <TextInput
+                {...passwordFocus.focusProps}
                 value={password}
                 onChangeText={setPassword}
                 placeholder="Password"
@@ -81,7 +85,7 @@ export default function SignIn() {
                 accessibilityLabel="Password"
                 returnKeyType="go"
                 onSubmitEditing={() => submit()}
-                style={styles.input}
+                style={[styles.input, bareInput]}
               />
             </Field>
             {error && <Notice tone="critical">{error}</Notice>}
@@ -114,9 +118,9 @@ export default function SignIn() {
   );
 }
 
-function Field({ icon: Icon, children }: { icon: typeof Mail; children: React.ReactNode }) {
+function Field({ icon: Icon, focused, children }: { icon: typeof Mail; focused: boolean; children: React.ReactNode }) {
   return (
-    <View style={styles.field}>
+    <View style={[styles.field, fieldFrame(focused)]}>
       <Icon size={18} color={colors.subtle} />
       {children}
     </View>
@@ -131,9 +135,6 @@ const styles = StyleSheet.create({
     gap: space.sm,
     backgroundColor: colors.white,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
-    paddingHorizontal: space.lg,
     minHeight: 54,
   },
   input: { flex: 1, fontFamily: font.medium, fontSize: 16, color: colors.ink, paddingVertical: space.md },

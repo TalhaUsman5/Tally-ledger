@@ -8,7 +8,7 @@ import { useIdempotencyKey } from '@/lib/idempotency';
 import { formatMoney, parseMajorInput } from '@/lib/money';
 import { invalidateMoney, useBalances } from '@/lib/queries';
 import { colors, font, radius, space, TOUCH } from '@/lib/theme';
-import { Button, Card, Chip, Header, Notice, Screen, Text } from '@/ui';
+import { bareInput, Button, Card, Chip, Header, Notice, Screen, Text, fieldFrame, useFieldFocus } from '@/ui';
 
 const CURRENCIES = ['NGN', 'USD', 'GHS', 'KES', 'ZAR'];
 
@@ -17,6 +17,7 @@ export default function Convert() {
   const [from, setFrom] = useState('NGN');
   const [to, setTo] = useState('USD');
   const [amount, setAmount] = useState('');
+  const amountFocus = useFieldFocus();
   // A quote belongs to the exact intent it was priced for; editing the form orphans it.
   const [priced, setPriced] = useState<{ quote: Quote; intent: string } | null>(null);
   const [busy, setBusy] = useState<'quote' | 'convert' | null>(null);
@@ -104,6 +105,7 @@ export default function Convert() {
                 Amount in {from}
               </Text>
               <TextInput
+                {...amountFocus.focusProps}
                 value={amount}
                 onChangeText={setAmount}
                 placeholder="0.00"
@@ -111,7 +113,7 @@ export default function Convert() {
                 keyboardType="decimal-pad"
                 inputMode="decimal"
                 accessibilityLabel={`Amount in ${from}`}
-                style={styles.amount}
+                style={[styles.amount, fieldFrame(amountFocus.focused), bareInput]}
               />
               <Text variant="caption" color={colors.subtle} style={{ marginTop: 6 }}>
                 Available: {formatMoney(available, from)}
@@ -188,9 +190,6 @@ const styles = StyleSheet.create({
     marginTop: 6,
     backgroundColor: colors.white,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
-    paddingHorizontal: space.lg,
     minHeight: 64,
     fontFamily: font.extrabold,
     fontSize: 26,

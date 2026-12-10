@@ -72,6 +72,8 @@ export function WithdrawForm({ balances }: { balances: Balance[] }) {
               key={b.currency}
               className={clsx(
                 'touch-target cursor-pointer rounded-full px-3 py-1.5 text-xs font-bold ring-1 transition',
+                // the radio itself is visually hidden, so show its keyboard focus on the pill
+                'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-600',
                 b.currency === currency ? 'bg-brand-800 text-white ring-brand-800' : 'bg-white text-muted ring-line hover:text-ink',
               )}
             >
@@ -149,6 +151,8 @@ export function ConvertForm({ balances }: { balances: Balance[] }) {
   const done = convertState.status === 'ok' && convertState.data?.id === quote?.id;
   const secondsLeft = quote ? Math.max(0, Math.round((new Date(quote.expiresAt).getTime() - now) / 1000)) : 0;
   const available = balances.find((b) => b.currency === from)?.available ?? '0';
+  const minor = parseMajorInput(amount, from);
+  const tooMuch = minor !== null && compareMinor(minor, available) > 0;
 
   useEffect(() => {
     if (!quote || done) return;
@@ -199,13 +203,20 @@ export function ConvertForm({ balances }: { balances: Balance[] }) {
             autoComplete="off"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            className="tabular mt-1 w-full rounded-xl bg-canvas px-3 py-3 text-lg font-extrabold text-ink ring-1 ring-line outline-none focus:ring-2 focus:ring-brand-600"
+            aria-invalid={tooMuch}
+            aria-describedby="convert-help"
+            className={clsx(
+              'tabular mt-1 w-full rounded-xl bg-canvas px-3 py-3 text-lg font-extrabold text-ink ring-1 outline-none focus:ring-2',
+              tooMuch ? 'ring-critical' : 'ring-line focus:ring-brand-600',
+            )}
           />
         </label>
-        <p className="text-xs text-subtle">Available: {formatMoney(available, from)}</p>
+        <p id="convert-help" className={clsx('text-xs', tooMuch ? 'text-critical-ink' : 'text-subtle')}>
+          {tooMuch ? 'More than your available balance. ' : ''}Available: {formatMoney(available, from)}
+        </p>
         <button
           type="submit"
-          disabled={quoting}
+          disabled={quoting || !minor || tooMuch}
           className="flex w-full items-center justify-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-brand-800 ring-1 ring-brand-300 hover:bg-brand-50 disabled:opacity-50"
         >
           {quoting && <LoaderCircle className="size-4 animate-spin" aria-hidden />}

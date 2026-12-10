@@ -9,7 +9,7 @@ import { useIdempotencyKey } from '@/lib/idempotency';
 import { formatMoney, parseMajorInput, toInputString } from '@/lib/money';
 import { invalidateMoney, primaryCurrency, useBalances, useProfile, useWithdrawals } from '@/lib/queries';
 import { colors, font, radius, space } from '@/lib/theme';
-import { Button, Card, Chip, Header, IconBadge, Notice, Screen, Skeleton, Text } from '@/ui';
+import { bareInput, Button, Card, Chip, Header, IconBadge, Notice, Screen, Skeleton, Text, fieldFrame, useFieldFocus } from '@/ui';
 
 type Step = 'amount' | 'review' | 'done';
 
@@ -19,6 +19,7 @@ export default function Withdraw() {
   const [step, setStep] = useState<Step>('amount');
   const [picked, setPicked] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
+  const amountFocus = useFieldFocus();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Withdrawal | null>(null);
@@ -90,11 +91,12 @@ export default function Withdraw() {
               <Text variant="label" color={colors.muted}>
                 Amount
               </Text>
-              <View style={[styles.amountBox, tooMuch && { borderColor: colors.critical }]}>
+              <View style={[styles.amountBox, fieldFrame(amountFocus.focused, tooMuch)]}>
                 <Text variant="heading" color={colors.subtle}>
                   {ccy}
                 </Text>
                 <TextInput
+                  {...amountFocus.focusProps}
                   value={amount}
                   onChangeText={setAmount}
                   placeholder="0.00"
@@ -102,7 +104,7 @@ export default function Withdraw() {
                   keyboardType="decimal-pad"
                   inputMode="decimal"
                   accessibilityLabel={`Amount in ${ccy}`}
-                  style={styles.amountInput}
+                  style={[styles.amountInput, bareInput]}
                   autoFocus
                 />
               </View>
@@ -202,9 +204,6 @@ const styles = StyleSheet.create({
     gap: space.md,
     backgroundColor: colors.white,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.line,
-    paddingHorizontal: space.lg,
     marginTop: 6,
     minHeight: 68,
   },

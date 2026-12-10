@@ -81,9 +81,14 @@ body {
   .skeleton { animation: none; }
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-brand-600);
-  outline-offset: 2px;
+/* Default keyboard focus ring. In the base layer so a component that draws its
+   own focus state (a field frame with focus-within, a select's ring) can turn
+   it off with outline-none; unlayered, it beat utilities and drew a second box. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-brand-600);
+    outline-offset: 2px;
+  }
 }
 
 /* Grows the tappable area to at least 44×44px (Apple HIG; Material asks 48dp)

@@ -53,6 +53,7 @@ export function SignInForm({ demoAccounts }: { demoAccounts: { email: string; na
               <li key={a.email}>
                 <button
                   type="submit"
+                  formNoValidate // a half-typed email above must not block a demo sign-in
                   name="demo"
                   value={a.email}
                   className="group flex min-h-11 w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-brand-50"

@@ -405,3 +405,27 @@ const styles = StyleSheet.create({
   notice: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, padding: space.md, borderRadius: radius.md },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, paddingVertical: space.sm },
 });
+
+// ---- Text fields -----------------------------------------------------------------------
+
+/**
+ * One focus indicator per field: the frame around the input turns green while it
+ * has focus. Spread `focusProps` on the TextInput and `frame(focused)` on the frame.
+ */
+export function useFieldFocus() {
+  const [focused, setFocused] = useState(false);
+  return { focused, focusProps: { onFocus: () => setFocused(true), onBlur: () => setFocused(false) } };
+}
+
+/** Frame border for a field. A 2px focus border, with padding trimmed so nothing shifts. */
+export function fieldFrame(focused: boolean, invalid = false, paddingHorizontal: number = space.lg): ViewStyle {
+  return {
+    borderWidth: focused ? 2 : 1,
+    borderColor: invalid ? colors.critical : focused ? colors.brand600 : colors.line,
+    paddingHorizontal: paddingHorizontal - (focused ? 1 : 0),
+  };
+}
+
+/** The frame shows focus, so stop the browser drawing a second outline in Expo web. */
+// RN's types don't list 'none', but react-native-web passes it through to CSS.
+export const bareInput: TextStyle = Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : {};
