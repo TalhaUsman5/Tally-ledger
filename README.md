@@ -5,7 +5,7 @@ A multi-currency **double-entry ledger** for a marketplace, built with **NestJS,
 It is built so that **money cannot be created, lost or moved twice**, even under concurrent requests, client retries, duplicate webhooks, provider timeouts and crashes.
 
 ```
-60 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
+66 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
 ```
 
 ## Highlights
@@ -196,7 +196,7 @@ Keep everything in one region: every dashboard page calls the API, and every API
 
 ### 2. Upstash (Redis)
 
-Create a Redis database in **eu-central-1** and copy its `rediss://default:…@….upstash.io:6379` URL. It only holds rate-limit counters; the API keeps working if it's unreachable.
+Create a Redis database in **eu-central-1** and copy its `rediss://default:…@….upstash.io:6379` URL. Note the double **s**: Upstash only accepts TLS, and the `redis-cli` snippet shows `redis://` with a separate `--tls` flag. (The API turns TLS on for `*.upstash.io` hosts either way, but older builds log `read ECONNRESET`.) It only holds rate-limit counters; the API keeps working if it's unreachable.
 
 ### 3. Render (API)
 

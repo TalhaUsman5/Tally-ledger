@@ -36,3 +36,19 @@ describe('connection strings from host settings', () => {
     expect(migrationUrl(config, { ...env, MIGRATION_DATABASE_URL: 'postgres://u:p@migrate.example/db' })).toBe('postgres://u:p@migrate.example/db');
   });
 });
+
+describe('redisTls', () => {
+  it('turns TLS on for a plain redis:// Upstash URL', async () => {
+    const { redisTls } = await import('../src/auth/rate-limiter.js');
+    expect(redisTls('redis://default:pw@eu1-calm-fox-12345.upstash.io:6379')).toEqual({
+      tls: { servername: 'eu1-calm-fox-12345.upstash.io' },
+      upgraded: true,
+    });
+  });
+
+  it('leaves rediss:// and local URLs alone', async () => {
+    const { redisTls } = await import('../src/auth/rate-limiter.js');
+    expect(redisTls('rediss://default:pw@eu1-calm-fox-12345.upstash.io:6379')).toEqual({ upgraded: false });
+    expect(redisTls('redis://localhost:6380/0')).toEqual({ upgraded: false });
+  });
+});
