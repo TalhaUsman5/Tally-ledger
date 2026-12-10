@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { Logger } from '@nestjs/common';
 import { DatabaseError, Pool, types, type PoolClient } from 'pg';
 
 // int8 → bigint. Money must never pass through a JS number.
@@ -41,11 +42,17 @@ export function isRetryable(err: unknown): boolean {
 }
 
 export class Database {
+  private readonly logger = new Logger(Database.name);
   readonly pool: Pool;
   readonly sql: Sql;
 
   constructor(connectionString: string, max = 20) {
     this.pool = new Pool({ connectionString, max });
+    // An idle pooled connection that drops (network blip, Neon scaling to zero,
+    // a proxy timeout) emits 'error' on the pool. Unhandled, Node treats that as
+    // fatal and kills the process. The pool already discards the dead client and
+    // opens a new one on demand, so logging is all that's needed.
+    this.pool.on('error', (err) => this.logger.warn(`idle connection dropped: ${err.message}`));
     this.sql = new Sql(this.pool);
   }
 

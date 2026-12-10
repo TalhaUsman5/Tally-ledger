@@ -325,8 +325,8 @@ async function apply(sql: Sql, tenantId: string, e: Event): Promise<void> {
 }
 
 /** Gives holds the seed didn't release their real release date (settlement + hold period). */
-async function finishHolds(db: Database, tenantId: string): Promise<void> {
-  await db.sql.exec(
+async function finishHolds(sql: Sql, tenantId: string): Promise<void> {
+  await sql.exec(
     `UPDATE payout_holds h SET release_at = o.settled_at + make_interval(days => $2)
        FROM orders o
       WHERE o.id = h.order_id AND h.tenant_id = $1 AND h.status = 'pending' AND h.release_at = 'infinity'`,
@@ -346,20 +346,32 @@ try {
   if (existing.length) {
     console.log(`Demo vendors already exist (${existing.map((v) => v.name).join(', ')}); nothing to do.`);
   } else {
-    const rand = rng(20261210);
-    const events: Event[] = [];
-    for (const p of VENDORS) {
-      const v = await db.sql.one<{ id: string }>(
-        `INSERT INTO vendors (tenant_id, name, paystack_recipient_code, created_at) VALUES ($1, $2, $3, now() - interval '190 days') RETURNING id`,
-        [tenant.id, p.name, p.recipient],
-      );
-      events.push(...plan(v.id, p, rand));
-    }
-    const order = { order: 0, charge: 1, settle: 2, refund: 3, release: 4, fx: 5, withdraw: 6 } as const;
-    events.sort((a, b) => a.at.getTime() - b.at.getTime() || order[a.type] - order[b.type]);
-    for (const e of events) await db.tx((sql) => apply(sql, tenant.id, e));
-    await finishHolds(db, tenant.id);
-    console.log(`Imported ${events.length} events for ${VENDORS.length} vendors.`);
+    // One transaction for the whole import: if the connection drops part-way,
+    // nothing is committed and the seed can simply be run again.
+    const imported = await db.tx(
+      async (sql) => {
+        const rand = rng(20261210);
+        const events: Event[] = [];
+        for (const p of VENDORS) {
+          const v = await sql.one<{ id: string }>(
+            `INSERT INTO vendors (tenant_id, name, paystack_recipient_code, created_at) VALUES ($1, $2, $3, now() - interval '190 days') RETURNING id`,
+            [tenant.id, p.name, p.recipient],
+          );
+          events.push(...plan(v.id, p, rand));
+        }
+        const order = { order: 0, charge: 1, settle: 2, refund: 3, release: 4, fx: 5, withdraw: 6 } as const;
+        events.sort((a, b) => a.at.getTime() - b.at.getTime() || order[a.type] - order[b.type]);
+        let done = 0;
+        for (const e of events) {
+          await apply(sql, tenant.id, e);
+          if (++done % 100 === 0) process.stdout.write(`  ${done}/${events.length} events\r`);
+        }
+        await finishHolds(sql, tenant.id);
+        return events.length;
+      },
+      { retries: 0 },
+    );
+    console.log(`Imported ${imported} events for ${VENDORS.length} vendors.`);
   }
 
   const recon = await new ReconService(db).run(tenant.id);
