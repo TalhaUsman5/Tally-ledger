@@ -158,6 +158,8 @@ On Windows, run the tests from a shell whose current folder starts with an upper
 
 ## Deploying
 
+A free public demo (Vercel + Render + Neon + Upstash) is described in [Deploy for free](#deploy-for-free). The images also run anywhere that runs containers:
+
 ```bash
 docker build -t ledger-api .          # API: multi-stage, non-root, HEALTHCHECK on /health/live
 docker build -t ledger-web web        # dashboard: Next.js standalone server
@@ -169,3 +171,71 @@ docker compose -f docker-compose.prod.yml --profile demo run --rm seed   # optio
 ```
 
 Production refuses to start without a 32+ character `JWT_SECRET`, and refuses the fake Paystack (whose `/dev` endpoints mark charges as paid) unless `ALLOW_FAKE_PAYSTACK=true` is set for a demo. Point the load balancer's health check at `/health/ready`. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the API tests against real Postgres and Redis services, lints and builds the web and mobile apps, and builds both images.
+
+## Deploy for free
+
+Everything below has a free tier (check current limits: they change).
+
+| Part | Host | Region |
+|---|---|---|
+| Web dashboard (`web/`) | Vercel | `fra1` (set in `web/vercel.json`) |
+| API (root `Dockerfile`) | Render, free web service | Frankfurt (`render.yaml`) |
+| Postgres | Neon | AWS Europe (Frankfurt) |
+| Redis | Upstash | eu-central-1 (Frankfurt) |
+| Mobile builds | EAS | n/a |
+
+Keep everything in one region: every dashboard page calls the API, and every API call queries Postgres.
+
+**Free-tier trade-offs.** Render's free API sleeps after 15 minutes without traffic and takes about a minute to wake; its background jobs (payout release, webhooks, push) pause meanwhile and catch up on waking. The [keep-warm workflow](.github/workflows/keep-warm.yml) pings it every 10 minutes, which 750 free hours a month covers for one service. Free services have no pre-deploy step, so the API migrates on boot (`MIGRATE_ON_START`), under an advisory lock.
+
+### 1. Neon (Postgres)
+
+1. Create a project in **AWS Europe Central 1 (Frankfurt)**.
+2. Copy two connection strings from *Connect*: the **pooled** one (host contains `-pooler`) for the API, and the **direct** one for migrations and seeding. Change `sslmode=require` to `sslmode=verify-full` to skip a driver warning.
+
+### 2. Upstash (Redis)
+
+Create a Redis database in **eu-central-1** and copy its `rediss://default:…@….upstash.io:6379` URL. It only holds rate-limit counters; the API keeps working if it's unreachable.
+
+### 3. Render (API)
+
+1. *New → Blueprint*, pick this repository. Render reads [`render.yaml`](render.yaml).
+2. Fill in the prompted values: `DATABASE_URL` (Neon pooled), `MIGRATION_DATABASE_URL` (Neon direct), `REDIS_URL` (Upstash). `JWT_SECRET` is generated for you.
+3. Deploy. The first boot creates the schema. Check `https://<service>.onrender.com/health/ready` shows `"postgres":true,"redis":true`.
+
+### 4. Demo data (from your computer, once)
+
+Pick a secret marketplace API key (24+ characters). Never use the development key `sk_dev_marketplace_demo` for a deployed demo: it's in this public repository.
+
+```bash
+export LEDGER_API_KEY="sk_demo_$(openssl rand -hex 16)"   # keep it: Vercel needs it too
+export DATABASE_URL="<Neon direct connection string>"
+npm run db:seed && npm run db:seed-demo
+```
+
+The seed scripts refuse to run against a remote database with the development key.
+
+### 5. Vercel (dashboard)
+
+1. *Add New → Project*, import this repository, set **Root Directory** to `web`.
+2. Environment variables: `LEDGER_API_URL=https://<service>.onrender.com`, `LEDGER_API_KEY=<the key from step 4>`, `LEDGER_DEV_TOOLS=true` (shows the demo controls and one-tap demo sign-ins).
+3. Deploy, then open the site and sign in with a demo store.
+
+### 6. Keep it warm
+
+In GitHub: *Settings → Secrets and variables → Actions → Variables*, add `API_URL=https://<service>.onrender.com`. The workflow then pings every 10 minutes (GitHub may delay scheduled runs, and pauses them after 60 days without commits).
+
+### 7. Mobile (optional)
+
+Point the app at the deployed API, then build an installable Android APK on EAS's free tier. EAS builds run on Expo's servers, which don't see your terminal's environment, so the URL goes in `mobile/eas.json`: add `"env": { "EXPO_PUBLIC_API_URL": "https://<service>.onrender.com" }` to the `preview` profile.
+
+```bash
+cd mobile
+npx eas-cli login && npx eas-cli init
+npx eas-cli build --profile preview --platform android
+```
+
+Share the build link with Android testers. On an iPhone, use Expo Go: start the dev server with `EXPO_PUBLIC_API_URL=https://<service>.onrender.com npx expo start`.
+
+**What's public in this demo, on purpose:** the fake Paystack's `/dev` endpoints (they move fake money only) and the demo stores' password (`tally-demo-2026`, shown on the sign-in pages). The marketplace API key and `JWT_SECRET` are secret.
+

@@ -1,0 +1,38 @@
+# Render Blueprint for the ledger API (free plan). New → Blueprint → this repo.
+# Postgres lives on Neon and Redis on Upstash; see "Deploy for free" in README.md.
+services:
+  - type: web
+    name: tally-ledger-api
+    runtime: docker
+    plan: free
+    region: frankfurt # keep Neon, Upstash and Vercel's function region in Frankfurt too
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Liveness only: it doesn't touch Postgres or Redis, so health checks don't
+    # use up Upstash's free command quota or wake Neon.
+    healthCheckPath: /health/live
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Free instances have no pre-deploy step: migrate on boot (advisory-locked).
+      - key: MIGRATE_ON_START
+        value: "true"
+      - key: DATABASE_URL # Neon *pooled* connection string (host contains "-pooler")
+        sync: false
+      - key: MIGRATION_DATABASE_URL # Neon *direct* connection string
+        sync: false
+      - key: REDIS_URL # Upstash, rediss://default:<password>@<host>:6379
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      # A public demo runs on the fake Paystack, on purpose: no real money moves.
+      - key: PAYSTACK_MODE
+        value: fake
+      - key: ALLOW_FAKE_PAYSTACK
+        value: "true"
+      - key: PUSH_MODE
+        value: expo
+      # Render's proxy sits in front of the app: trust exactly one hop.
+      - key: TRUST_PROXY
+        value: "1"

@@ -52,7 +52,9 @@ services:
   seed:
     profiles: ["demo"]
     build: { context: ., target: tools }
-    environment: *api-env
+    environment:
+      <<: *api-env
+      LEDGER_API_KEY: ${LEDGER_API_KEY:-}
     depends_on:
       migrate: { condition: service_completed_successfully }
 

@@ -50,7 +50,13 @@ export async function request<T>(
       cache: 'no-store',
     });
   } catch {
-    throw new ApiError(503, 'api_unreachable', `Can't reach the ledger API at ${BASE}. Is it running?`);
+    throw new ApiError(
+      503,
+      'api_unreachable',
+      process.env.NODE_ENV === 'production'
+        ? 'The ledger API isn’t responding. The free demo server sleeps when idle and takes about a minute to wake, so try again shortly.'
+        : `Can't reach the ledger API at ${BASE}. Is it running?`,
+    );
   }
   const json = await res.json().catch(() => null);
   // The proxy refreshes tokens ahead of expiry; a 401 here means the sign-in

@@ -4,7 +4,7 @@ import { Database } from '../src/db/database.js';
 
 import { DEMO_API_KEY } from './demo-constants.js';
 
-/** Creates a demo tenant with a fixed dev API key. Safe to run twice. */
+/** Creates the demo tenant, keyed by LEDGER_API_KEY (or the local dev key). Safe to run twice. */
 
 const db = new Database(loadConfig().databaseUrl);
 try {
@@ -15,7 +15,8 @@ try {
     [sha256(DEMO_API_KEY)],
   );
   console.log(`tenant  ${tenant.id}`);
-  console.log(`api key ${DEMO_API_KEY}   (commission 10%, payout hold 7 days)`);
+  const shown = process.env.LEDGER_API_KEY ? `${DEMO_API_KEY.slice(0, 6)}… (from LEDGER_API_KEY)` : DEMO_API_KEY;
+  console.log(`api key ${shown}   (commission 10%, payout hold 7 days)`);
 } finally {
   await db.close();
 }
