@@ -210,10 +210,13 @@ Render's first boot creates the schema; `npm run neon:migrate` does the same fro
 
 ```bash
 export LEDGER_API_KEY="sk_demo_$(openssl rand -hex 16)"   # keep it: Vercel needs it too
-npm run neon:seed      # with .env.local from the Neon CLI (see step 1)
-# or, without the CLI:
-DATABASE_URL="<Neon connection string>" npm run db:seed && DATABASE_URL="<Neon connection string>" npm run db:seed-demo
+npm run db:up             # local Docker Postgres builds the data
+npm run neon:seed-fast    # with .env.local from the Neon CLI (see step 1)
 ```
+
+`neon:seed-fast` builds the demo data in the local Docker Postgres through the normal ledger code (a few minutes), then uploads it to Neon in **one transaction** that replaces the schema: about a megabyte, a few seconds, and a dropped connection rolls it back with Neon unchanged. It refuses to overwrite a database that already has ledger entries.
+
+`npm run neon:seed` runs the same scripts directly against Neon instead. That is one network round trip per query: fine next to the database, but from a home connection far from the region it can take the better part of an hour.
 
 The seed scripts refuse to run against a remote database with the development key.
 
