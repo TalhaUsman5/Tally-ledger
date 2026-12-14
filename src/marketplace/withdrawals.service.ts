@@ -99,10 +99,12 @@ export class WithdrawalsService {
         recipient: w.recipient_code,
         reason: `Payout ${w.id}`,
       });
-      const updated = await this.db.sql.maybeOne<WithdrawalRow>(
-        `UPDATE withdrawals SET status = 'transfer_pending', provider_transfer_code = $2, updated_at = now()
-         WHERE id = $1 AND status IN ('funds_held', 'unknown') RETURNING *`,
-        [w.id, transfer.transferCode],
+      const updated = await this.db.tx((sql) =>
+        sql.maybeOne<WithdrawalRow>(
+          `UPDATE withdrawals SET status = 'transfer_pending', provider_transfer_code = $2, updated_at = now()
+           WHERE id = $1 AND status IN ('funds_held', 'unknown') RETURNING *`,
+          [w.id, transfer.transferCode],
+        ),
       );
       if (transfer.status === 'success' || transfer.status === 'failed') return this.applyOutcome(w.id, transfer.status);
       return updated ?? this.reload(w.id);
@@ -122,10 +124,12 @@ export class WithdrawalsService {
   private async markUnknown(id: string, reason: string): Promise<WithdrawalRow> {
     this.logger.warn(`withdrawal ${id} outcome unknown: ${reason}`);
     return (
-      (await this.db.sql.maybeOne<WithdrawalRow>(
-        `UPDATE withdrawals SET status = 'unknown', failure_reason = $2, updated_at = now()
-         WHERE id = $1 AND status IN ('funds_held', 'transfer_pending', 'unknown') RETURNING *`,
-        [id, reason],
+      (await this.db.tx((sql) =>
+        sql.maybeOne<WithdrawalRow>(
+          `UPDATE withdrawals SET status = 'unknown', failure_reason = $2, updated_at = now()
+           WHERE id = $1 AND status IN ('funds_held', 'transfer_pending', 'unknown') RETURNING *`,
+          [id, reason],
+        ),
       )) ?? this.reload(id)
     );
   }

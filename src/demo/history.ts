@@ -128,6 +128,10 @@ export async function apply(sql: Sql, tenantId: string, e: Event): Promise<void>
   const acct = (spec: Parameters<AccountsService['ensure']>[2], ccy: string) => accounts.ensure(sql, tenantId, spec, ccy);
   const post = (key: string, kind: string, lines: { accountId: string; amount: bigint }[], metadata: Record<string, unknown>) =>
     ledger.post(sql, { tenantId, idempotencyKey: key, kind, metadata, effectiveAt: e.at, lines: lines.filter((l) => l.amount !== 0n) });
+  // Status changes are logged by a trigger (status_transitions); date them to the event,
+  // not to the import. Transaction-local: callers run the import in one transaction.
+  const at = (when: Date) => sql.exec(`SELECT set_config('app.effective_at', $1, true)`, [when.toISOString()]);
+  await at(e.at);
 
   switch (e.type) {
     case 'order': {
@@ -206,9 +210,13 @@ export async function apply(sql: Sql, tenantId: string, e: Event): Promise<void>
       await sql.exec(
         `INSERT INTO refunds (id, tenant_id, order_id, idempotency_key, currency, amount, stage, vendor_part, fee_part, status,
                               provider_refund_id, hold_journal_id, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'settled', $7, $8, 'processed', $9, $10, $11, $11)`,
+         VALUES ($1, $2, $3, $4, $5, $6, 'settled', $7, $8, 'pending', $9, $10, $11, $11)`,
         [id, tenantId, o.id, `seed:${id}`, o.currency, amount.toString(), vendorPart.toString(), feePart.toString(), `demo-${id.slice(0, 8)}`, journal.id, e.at],
       );
+      // Through the refund lifecycle as the live path goes: submitted, then confirmed.
+      await sql.exec(`UPDATE refunds SET status = 'processing' WHERE id = $1`, [id]);
+      await at(new Date(e.at.getTime() + 30 * 60_000));
+      await sql.exec(`UPDATE refunds SET status = 'processed' WHERE id = $1`, [id]);
       return;
     }
     case 'release': {
@@ -259,8 +267,12 @@ export async function apply(sql: Sql, tenantId: string, e: Event): Promise<void>
         `INSERT INTO withdrawals (id, tenant_id, vendor_id, idempotency_key, currency, amount, recipient_code, status, hold_journal_id,
                                   provider_transfer_code, failure_reason, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)`,
-        [id, tenantId, e.vendorId, `seed:${id}`, e.currency, amount.toString(), recipient.paystack_recipient_code, e.fail ? 'failed' : 'completed', journal.id, `TRF_${id.slice(0, 10)}`, e.fail ? 'Account name mismatch' : null, e.at],
+        [id, tenantId, e.vendorId, `seed:${id}`, e.currency, amount.toString(), recipient.paystack_recipient_code, 'funds_held', journal.id, `TRF_${id.slice(0, 10)}`, null, e.at],
       );
+      // Funds held, transfer sent, then Paystack's answer (a failure arrives later, as the reversal above is dated).
+      await sql.exec(`UPDATE withdrawals SET status = 'transfer_pending' WHERE id = $1`, [id]);
+      await at(new Date(e.at.getTime() + (e.fail ? 2 * 3_600_000 : 10 * 60_000)));
+      await sql.exec(`UPDATE withdrawals SET status = $2, failure_reason = $3 WHERE id = $1`, [id, e.fail ? 'failed' : 'completed', e.fail ? 'Account name mismatch' : null]);
       return;
     }
     case 'fx': {

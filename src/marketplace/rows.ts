@@ -1,4 +1,5 @@
 /** Database row shapes (snake_case, int8 → bigint) and their API views (amounts as strings). */
+import type { TransitionRow } from './state-machines.js';
 
 export interface VendorRow {
   id: string;
@@ -152,3 +153,14 @@ export const quoteView = (q: FxQuoteRow) => ({
   usedAt: q.used_at?.toISOString() ?? null,
   journalId: q.journal_id,
 });
+
+/** A status log row for the API. `by` (request or job) is for the tenant's operators, not vendors. */
+export function statusChangeView(row: TransitionRow, opts: { withContext: boolean }) {
+  return {
+    from: row.from_status,
+    to: row.to_status,
+    reason: row.reason,
+    at: row.at.toISOString(),
+    ...(opts.withContext ? { by: row.context } : {}),
+  };
+}

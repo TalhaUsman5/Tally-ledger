@@ -1,4 +1,4 @@
-import { Body, Controller, DefaultValuePipe, Delete, Get, HttpCode, Inject, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, DefaultValuePipe, Delete, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { RateLimiter } from '../auth/rate-limiter.js';
 import { Errors } from '../common/errors.js';
@@ -7,7 +7,8 @@ import { isCurrency, parseMinor } from '../common/money.js';
 import { Database } from '../db/database.js';
 import { FxService } from '../marketplace/fx.service.js';
 import { PortalService } from '../marketplace/portal.service.js';
-import { quoteView, withdrawalView } from '../marketplace/rows.js';
+import { quoteView, statusChangeView, withdrawalView } from '../marketplace/rows.js';
+import { StatusHistoryService } from '../marketplace/status-history.service.js';
 import { VendorsService } from '../marketplace/vendors.service.js';
 import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -23,6 +24,7 @@ import {
   PayoutsResponse,
   ReconReportResponse,
   VendorProfileResponse,
+  StatusHistoryResponse,
   WithdrawalListResponse,
   WithdrawalResponse,
 } from './responses.js';
@@ -46,6 +48,7 @@ export class MeController {
     @Inject(FxService) private readonly fx: FxService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(RateLimiter) private readonly limiter: RateLimiter,
+    @Inject(StatusHistoryService) private readonly statusHistory: StatusHistoryService,
   ) {}
 
   @Get()
@@ -102,6 +105,17 @@ export class MeController {
   @ApiOkResponse({ type: WithdrawalListResponse })
   listWithdrawals(@CurrentUser() me: UserPrincipal): Promise<WithdrawalListResponse> {
     return this.portal.withdrawals(me.tenant.id, me.vendorId!, 50);
+  }
+
+  @Get('withdrawals/:withdrawalId/history')
+  @ApiOperation({ summary: 'The steps one of my withdrawals has been through, oldest first' })
+  @ApiOkResponse({ type: StatusHistoryResponse })
+  async withdrawalHistory(
+    @CurrentUser() me: UserPrincipal,
+    @Param('withdrawalId', new ParseUUIDPipe()) id: string,
+  ): Promise<StatusHistoryResponse> {
+    const rows = await this.statusHistory.history(me.tenant.id, 'withdrawal', id, { vendorId: me.vendorId! });
+    return { data: rows.map((r) => statusChangeView(r, { withContext: false })) };
   }
 
   @Post('withdrawals')

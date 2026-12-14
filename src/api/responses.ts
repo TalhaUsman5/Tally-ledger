@@ -9,14 +9,15 @@
  * Money is always an integer string in minor units (kobo, cents).
  */
 import { ApiProperty } from '@nestjs/swagger';
+import { MACHINES } from '../marketplace/state-machines.js';
 
 const MONEY = { type: String, example: '1250000', description: 'Integer amount in minor units' } as const;
 const ISO = { type: String, format: 'date-time' } as const;
 const NULLABLE_ISO = { ...ISO, nullable: true, type: String } as const;
 const UUID = { type: String, format: 'uuid' } as const;
 
-export const WITHDRAWAL_STATUSES = ['funds_held', 'transfer_pending', 'unknown', 'completed', 'failed', 'reversed'] as const;
-export const ORDER_STATUSES = ['awaiting_payment', 'paid', 'settled'] as const;
+export const WITHDRAWAL_STATUSES = Object.keys(MACHINES.withdrawal.next) as (keyof typeof MACHINES.withdrawal.next)[];
+export const ORDER_STATUSES = Object.keys(MACHINES.order.next) as (keyof typeof MACHINES.order.next)[];
 
 // ---- auth --------------------------------------------------------------------------
 
@@ -192,4 +193,22 @@ export class ReconReportResponse {
   @ApiProperty(ISO) checkedAt!: string;
   @ApiProperty({ type: [ReconCheckResponse] }) checks!: ReconCheckResponse[];
   @ApiProperty({ type: 'array', items: {}, description: 'Open reconciliation exceptions' }) openExceptions!: unknown[];
+}
+
+export class StatusChangeResponse {
+  @ApiProperty({ type: String, nullable: true, description: 'null for the status the record was created in' }) from!: string | null;
+  @ApiProperty() to!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Why it failed or needs attention, when known' }) reason!: string | null;
+  @ApiProperty(ISO) at!: string;
+  @ApiProperty({
+    type: String,
+    required: false,
+    nullable: true,
+    description: 'What made the change: request:<X-Request-Id> or job:<name>:<run id>. Not shown to vendors.',
+  })
+  by?: string | null;
+}
+
+export class StatusHistoryResponse {
+  @ApiProperty({ type: [StatusChangeResponse] }) data!: StatusChangeResponse[];
 }

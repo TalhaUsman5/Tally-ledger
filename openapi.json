@@ -450,6 +450,42 @@
         ]
       }
     },
+    "/v1/me/withdrawals/{withdrawalId}/history": {
+      "get": {
+        "operationId": "MeController_withdrawalHistory",
+        "parameters": [
+          {
+            "name": "withdrawalId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusHistoryResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The steps one of my withdrawals has been through, oldest first",
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
     "/v1/me/fx-quotes": {
       "post": {
         "operationId": "MeController_quote",
@@ -1398,6 +1434,114 @@
         ]
       }
     },
+    "/v1/orders/{orderId}/history": {
+      "get": {
+        "operationId": "OrdersController_orderHistory",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusHistoryResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every status the order has had, with what changed it",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/v1/refunds/{refundId}/history": {
+      "get": {
+        "operationId": "OrdersController_refundHistory",
+        "parameters": [
+          {
+            "name": "refundId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusHistoryResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every status the refund has had, with what changed it",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/v1/withdrawals/{withdrawalId}/history": {
+      "get": {
+        "operationId": "OrdersController_withdrawalHistory",
+        "parameters": [
+          {
+            "name": "withdrawalId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusHistoryResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Every status the withdrawal has had, with what changed it",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
     "/v1/accounts": {
       "post": {
         "operationId": "LedgerController_createAccount",
@@ -2330,6 +2474,53 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/WithdrawalListItemResponse"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "StatusChangeResponse": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "nullable": true,
+            "description": "null for the status the record was created in"
+          },
+          "to": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "description": "Why it failed or needs attention, when known"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string",
+            "nullable": true,
+            "description": "What made the change: request:<X-Request-Id> or job:<name>:<run id>. Not shown to vendors."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "reason",
+          "at"
+        ]
+      },
+      "StatusHistoryResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatusChangeResponse"
             }
           }
         },

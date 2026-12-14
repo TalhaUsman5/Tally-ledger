@@ -1,6 +1,6 @@
 import { Body, Controller, DefaultValuePipe, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { OrderResponse } from './responses.js';
+import { OrderResponse, StatusHistoryResponse } from './responses.js';
 import { Errors } from '../common/errors.js';
 import { CurrentTenant, Idempotent, IdempotencyKey, type Tenant } from '../common/http.js';
 import { isCurrency, parseMinor } from '../common/money.js';
@@ -9,7 +9,9 @@ import { FxService } from '../marketplace/fx.service.js';
 import { OrdersService } from '../marketplace/orders.service.js';
 import { PortalService } from '../marketplace/portal.service.js';
 import { RefundsService } from '../marketplace/refunds.service.js';
-import { orderView, quoteView, refundView, withdrawalView } from '../marketplace/rows.js';
+import { orderView, quoteView, refundView, statusChangeView, withdrawalView } from '../marketplace/rows.js';
+import type { Entity } from '../marketplace/state-machines.js';
+import { StatusHistoryService } from '../marketplace/status-history.service.js';
 import { VendorsService } from '../marketplace/vendors.service.js';
 import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import {
@@ -147,6 +149,7 @@ export class OrdersController {
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(RefundsService) private readonly refunds: RefundsService,
     @Inject(WithdrawalsService) private readonly withdrawals: WithdrawalsService,
+    @Inject(StatusHistoryService) private readonly statusHistory: StatusHistoryService,
   ) {}
 
   @Post('orders')
@@ -199,5 +202,31 @@ export class OrdersController {
   @Get('withdrawals/:withdrawalId')
   async getWithdrawal(@CurrentTenant() tenant: Tenant, @Param('withdrawalId', uuid) id: string) {
     return withdrawalView(await this.withdrawals.get(tenant.id, id));
+  }
+
+  @Get('orders/:orderId/history')
+  @ApiOperation({ summary: 'Every status the order has had, with what changed it' })
+  @ApiOkResponse({ type: StatusHistoryResponse })
+  orderHistory(@CurrentTenant() tenant: Tenant, @Param('orderId', uuid) id: string): Promise<StatusHistoryResponse> {
+    return this.historyOf(tenant, 'order', id);
+  }
+
+  @Get('refunds/:refundId/history')
+  @ApiOperation({ summary: 'Every status the refund has had, with what changed it' })
+  @ApiOkResponse({ type: StatusHistoryResponse })
+  refundHistory(@CurrentTenant() tenant: Tenant, @Param('refundId', uuid) id: string): Promise<StatusHistoryResponse> {
+    return this.historyOf(tenant, 'refund', id);
+  }
+
+  @Get('withdrawals/:withdrawalId/history')
+  @ApiOperation({ summary: 'Every status the withdrawal has had, with what changed it' })
+  @ApiOkResponse({ type: StatusHistoryResponse })
+  withdrawalHistory(@CurrentTenant() tenant: Tenant, @Param('withdrawalId', uuid) id: string): Promise<StatusHistoryResponse> {
+    return this.historyOf(tenant, 'withdrawal', id);
+  }
+
+  private async historyOf(tenant: Tenant, entity: Entity, id: string): Promise<StatusHistoryResponse> {
+    const rows = await this.statusHistory.history(tenant.id, entity, id);
+    return { data: rows.map((r) => statusChangeView(r, { withContext: true })) };
   }
 }

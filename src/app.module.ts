@@ -21,6 +21,7 @@ import { CoreModule } from './core.module.js';
 import { IdempotencyInterceptor } from './idempotency/idempotency.interceptor.js';
 import { FxService } from './marketplace/fx.service.js';
 import { PortalService } from './marketplace/portal.service.js';
+import { StatusHistoryService } from './marketplace/status-history.service.js';
 import { WebhooksController } from './webhooks/webhooks.controller.js';
 import { WorkModule } from './work.module.js';
 
@@ -72,6 +73,7 @@ class HealthController {
   providers: [
     FxService,
     PortalService,
+    StatusHistoryService,
     AuthService,
     SandboxService,
     {

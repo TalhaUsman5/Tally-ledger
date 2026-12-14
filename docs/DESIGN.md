@@ -302,3 +302,24 @@ Expo SDK 58 with Expo Router, for vendors. It calls the API directly, so it uses
 - **`docker-compose.prod.yml`:** the production-shaped stack (Postgres, Redis, migrate, API, web) for trying a deploy locally, plus an opt-in `seed` service for demo data.
 - **CI:** GitHub Actions runs the API typecheck, build and the full test suite against Postgres and Redis service containers; lints, typechecks and builds the web app; lints, typechecks and runs `expo-doctor` on the mobile app; and builds both images. A second workflow publishes OTA updates to the `preview` channel when `EXPO_TOKEN` is configured.
 
+## 19. State machines and the status log
+
+Orders, payout holds, refunds and withdrawals each have a lifecycle, declared once in
+[`src/marketplace/state-machines.ts`](../src/marketplace/state-machines.ts) and enforced by
+Postgres ([`migrations/005_state_machines.sql`](../migrations/005_state_machines.sql)):
+
+- `status_transitions_allowed` lists every legal move (a NULL `from_status` is a legal
+  initial status). A `BEFORE INSERT OR UPDATE OF status` trigger refuses anything else,
+  whichever code path tries it: a service, a script, a hand-typed `UPDATE` in psql.
+  A test fails if the code's declaration and the table drift apart.
+- The same trigger appends the move to `status_transitions` (append-only), in the same
+  statement, so the log can't miss a change or keep one that rolled back. Each row has the
+  failure reason when there is one, and `context`: the `X-Request-Id` or job run that made
+  the change, which every transaction sets as `app.context`.
+- Services still guard their updates (`WHERE status IN (...)`) so a race loses quietly;
+  the trigger is the backstop that turns a lifecycle bug into an error instead of a
+  record that went backwards. It found one on day one: a refund's submit could overwrite
+  `processed` with `processing` when Paystack's webhook won the race.
+- `GET /v1/{orders,refunds,withdrawals}/:id/history` returns the log for the tenant's
+  operators, with the cause; `GET /v1/me/withdrawals/:id/history` returns a vendor's own
+  withdrawal steps, without it.

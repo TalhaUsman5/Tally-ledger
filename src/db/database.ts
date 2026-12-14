@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Logger } from '@nestjs/common';
 import { DatabaseError, Pool, types, type PoolClient } from 'pg';
+import { currentContext } from '../common/context.js';
 
 // int8 → bigint. Money must never pass through a JS number.
 types.setTypeParser(types.builtins.INT8, (value: string) => BigInt(value));
@@ -32,6 +33,19 @@ export class Sql {
     const result = await (this.runner as Pool).query(text, params as unknown[]);
     return result.rowCount ?? 0;
   }
+}
+
+/**
+ * BEGIN, plus the request id or job run this transaction serves, as the
+ * transaction-local setting app.context. Triggers read it to say who made a
+ * change (status_transitions.context). One round trip: the value is inlined,
+ * so it is escaped here (request ids are validated on the way in, too).
+ */
+function begin(): string {
+  const ctx = currentContext();
+  const tag = ctx.requestId ? `request:${ctx.requestId}` : ctx.job ? `job:${ctx.job}:${ctx.runId ?? ''}` : '';
+  if (!tag) return 'BEGIN';
+  return `BEGIN; SELECT set_config('app.context', '${tag.replaceAll("'", "''").replaceAll('\\', '')}', true)`;
 }
 
 // serialization_failure, deadlock_detected: safe to retry the whole transaction.
@@ -67,7 +81,7 @@ export class Database {
     for (let attempt = 0; ; attempt++) {
       const client = await this.pool.connect();
       try {
-        await client.query('BEGIN');
+        await client.query(begin());
         const result = await fn(new Sql(client));
         await client.query('COMMIT');
         return result;

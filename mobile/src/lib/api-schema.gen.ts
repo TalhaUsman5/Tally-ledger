@@ -235,6 +235,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/withdrawals/{withdrawalId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The steps one of my withdrawals has been through, oldest first */
+        get: operations["MeController_withdrawalHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/fx-quotes": {
         parameters: {
             query?: never;
@@ -625,6 +642,57 @@ export interface paths {
             cookie?: never;
         };
         get: operations["OrdersController_getWithdrawal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/orders/{orderId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every status the order has had, with what changed it */
+        get: operations["OrdersController_orderHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/refunds/{refundId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every status the refund has had, with what changed it */
+        get: operations["OrdersController_refundHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/withdrawals/{withdrawalId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every status the withdrawal has had, with what changed it */
+        get: operations["OrdersController_withdrawalHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1033,6 +1101,20 @@ export interface components {
         };
         WithdrawalListResponse: {
             data: components["schemas"]["WithdrawalListItemResponse"][];
+        };
+        StatusChangeResponse: {
+            /** @description null for the status the record was created in */
+            from: string | null;
+            to: string;
+            /** @description Why it failed or needs attention, when known */
+            reason: string | null;
+            /** Format: date-time */
+            at: string;
+            /** @description What made the change: request:<X-Request-Id> or job:<name>:<run id>. Not shown to vendors. */
+            by?: string | null;
+        };
+        StatusHistoryResponse: {
+            data: components["schemas"]["StatusChangeResponse"][];
         };
         CreateWithdrawalDto: {
             /**
@@ -1573,6 +1655,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WithdrawalResponse"];
+                };
+            };
+        };
+    };
+    MeController_withdrawalHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                withdrawalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusHistoryResponse"];
                 };
             };
         };
@@ -2153,6 +2256,69 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    OrdersController_orderHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusHistoryResponse"];
+                };
+            };
+        };
+    };
+    OrdersController_refundHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                refundId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusHistoryResponse"];
+                };
+            };
+        };
+    };
+    OrdersController_withdrawalHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                withdrawalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusHistoryResponse"];
+                };
             };
         };
     };

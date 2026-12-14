@@ -148,11 +148,15 @@ export class RefundsService {
         amount: refund.amount,
         currency: refund.currency,
       });
-      return await this.db.sql.one<RefundRow>(
-        `UPDATE refunds SET status = 'processing', provider_refund_id = $2, updated_at = now()
-         WHERE id = $1 RETURNING *`,
-        [refund.id, result.refundId],
+      // Guarded: Paystack's webhook may have settled the refund before this answer returned.
+      const updated = await this.db.tx((sql) =>
+        sql.maybeOne<RefundRow>(
+          `UPDATE refunds SET status = 'processing', provider_refund_id = $2, updated_at = now()
+           WHERE id = $1 AND status = 'pending' RETURNING *`,
+          [refund.id, result.refundId],
+        ),
       );
+      return updated ?? (await this.db.sql.one<RefundRow>(`SELECT * FROM refunds WHERE id = $1`, [refund.id]));
     } catch (err) {
       if (err instanceof ProviderRejectedError) return this.applyOutcome(refund.id, 'failed', err.message);
       if (err instanceof ProviderUnavailableError) return this.escalate(refund, err.message);
