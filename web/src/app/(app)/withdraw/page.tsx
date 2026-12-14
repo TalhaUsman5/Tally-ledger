@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { simulateTransfer } from '@/app/actions';
 import { WithdrawForm } from '@/components/forms';
-import { Card, EmptyState, IconBadge, PageTitle, SectionHeader, Skeleton, StatusPill } from '@/components/ui';
+import { PayoutAccountCard } from '@/components/payout-account';
+import { Card, EmptyState, PageTitle, SectionHeader, Skeleton, StatusPill } from '@/components/ui';
 import { me, type Withdrawal } from '@/lib/api';
 import { longDate, timeOfDay } from '@/lib/dates';
 import { formatMoney, shortId } from '@/lib/money';
@@ -45,12 +46,8 @@ async function Withdraw() {
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
       <Card className="p-5">
-        <div className="mb-5 flex items-center gap-3 rounded-2xl bg-canvas p-3">
-          <IconBadge icon={Landmark} />
-          <div>
-            <p className="text-sm font-semibold">Your payout account</p>
-            <p className="text-xs text-subtle">Paystack recipient {vendor.paystackRecipientCode ?? 'not set'}</p>
-          </div>
+        <div className="mb-5">
+          <PayoutAccountCard account={vendor.payoutAccount} />
         </div>
         <WithdrawForm balances={withdrawable} />
       </Card>

@@ -218,6 +218,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/payout-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where my withdrawals go */
+        get: operations["MeController_payoutAccount"];
+        /**
+         * Set my payout bank account
+         * @description Look the account up first (POST /v1/banks/resolve) and send back the name the bank gave. Replacing an account puts withdrawals on hold for the marketplace's bank-change hold (24 hours by default) and notifies every login of the vendor. Five changes a day.
+         */
+        put: operations["MeController_setPayoutAccount"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/withdrawals": {
         parameters: {
             query?: never;
@@ -328,6 +349,40 @@ export interface paths {
         /** Register this device’s Expo push token */
         post: operations["MeController_registerDevice"];
         delete: operations["MeController_unregisterDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/banks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Banks a payout can go to (Nigerian banks, naira) */
+        get: operations["BanksController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/banks/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the bank who holds an account, to show before saving it. Rate limited to 20 an hour. */
+        post: operations["BanksController_resolve"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -545,6 +600,27 @@ export interface paths {
         /** Withdrawals whose outcome is unknown or that have been in flight for over an hour */
         get: operations["OpsController_attention"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/vendors/{vendorId}/payout-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where a vendor's withdrawals go */
+        get: operations["VendorsController_payoutAccount"];
+        /**
+         * Set a vendor's payout bank account (verified with the bank)
+         * @description As PUT /v1/me/payout-account: confirm the name from POST /v1/banks/resolve. A replacement starts the bank-change hold and notifies the vendor.
+         */
+        put: operations["VendorsController_setPayoutAccount"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1123,14 +1199,52 @@ export interface components {
              */
             vendorId?: string;
         };
+        PayoutAccountResponse: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description verified: the bank confirmed the holder. legacy: a recipient code set without a bank check
+             * @enum {string}
+             */
+            source: "verified" | "legacy";
+            /** @example 058 */
+            bankCode: string | null;
+            /** @example Guaranty Trust Bank */
+            bankName: string | null;
+            /**
+             * @description Last four digits only
+             * @example ••••6789
+             */
+            accountNumber: string | null;
+            /**
+             * @description The holder's name, as the bank gave it
+             * @example ADAEZE OKAFOR
+             */
+            accountName: string | null;
+            /** @example RCP_1a2b3c4d5e */
+            recipientCode: string;
+            /**
+             * Format: date-time
+             * @description Withdrawals to this account are allowed from this time
+             */
+            usableFrom: string;
+            /** @description True while a recent change is on hold */
+            onHold: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
         VendorProfileResponse: {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description The active payout account’s recipient code */
             paystackRecipientCode: string | null;
+            payoutAccount: components["schemas"]["PayoutAccountResponse"] | null;
             /** Format: date-time */
             createdAt: string;
             payoutHoldSeconds: number;
+            /** @description How long withdrawals wait after the payout bank account changes */
+            bankChangeHoldSeconds: number;
             /** @description Marketplace commission in basis points */
             commissionBps: number;
             /** @description A self-serve demo store (Google sign-in) with sample history */
@@ -1264,6 +1378,31 @@ export interface components {
         };
         PayoutsResponse: {
             data: components["schemas"]["PayoutHoldResponse"][];
+        };
+        PayoutAccountStateResponse: {
+            payoutAccount: components["schemas"]["PayoutAccountResponse"] | null;
+        };
+        SetPayoutAccountDto: {
+            /**
+             * @description Bank code from GET /v1/banks
+             * @example 058
+             */
+            bankCode: string;
+            /**
+             * @description NUBAN: 10 digits
+             * @example 0123456789
+             */
+            accountNumber: string;
+            /**
+             * @description The holder's name as POST /v1/banks/resolve returned it, confirmed by the person. If the bank now says otherwise, nothing is saved.
+             * @example ADAEZE OKAFOR
+             */
+            accountName: string;
+        };
+        SetPayoutAccountResponse: {
+            payoutAccount: components["schemas"]["PayoutAccountResponse"];
+            /** @description False when this was already the account in use (nothing changed, no new hold) */
+            changed: boolean;
         };
         WithdrawalListItemResponse: {
             /** Format: uuid */
@@ -1413,6 +1552,37 @@ export interface components {
             token: string;
             /** @enum {string} */
             platform: "ios" | "android" | "web";
+        };
+        BankResponse: {
+            /** @example 058 */
+            code: string;
+            /** @example Guaranty Trust Bank */
+            name: string;
+        };
+        BankListResponse: {
+            data: components["schemas"]["BankResponse"][];
+        };
+        ResolveAccountDto: {
+            /**
+             * @description Bank code from GET /v1/banks
+             * @example 058
+             */
+            bankCode: string;
+            /**
+             * @description NUBAN: 10 digits
+             * @example 0123456789
+             */
+            accountNumber: string;
+        };
+        ResolvedAccountResponse: {
+            bank: components["schemas"]["BankResponse"];
+            /** @example 0123456789 */
+            accountNumber: string;
+            /**
+             * @description The holder's name according to the bank. Show it and have the person confirm it.
+             * @example ADAEZE OKAFOR
+             */
+            accountName: string;
         };
         CreateAdjustmentDto: {
             /** Format: uuid */
@@ -1972,6 +2142,48 @@ export interface operations {
             };
         };
     };
+    MeController_payoutAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutAccountStateResponse"];
+                };
+            };
+        };
+    };
+    MeController_setPayoutAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPayoutAccountDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetPayoutAccountResponse"];
+                };
+            };
+        };
+    };
     MeController_listWithdrawals: {
         parameters: {
             query?: never;
@@ -2172,6 +2384,48 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    BanksController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankListResponse"];
+                };
+            };
+        };
+    };
+    BanksController_resolve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveAccountDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolvedAccountResponse"];
+                };
             };
         };
     };
@@ -2449,6 +2703,52 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorsController_payoutAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutAccountStateResponse"];
+                };
+            };
+        };
+    };
+    VendorsController_setPayoutAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPayoutAccountDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetPayoutAccountResponse"];
+                };
             };
         };
     };

@@ -1,5 +1,6 @@
 import { sha256 } from '../common/hash.js';
 import {
+  type Bank,
   type Charge,
   type ChargeState,
   InvalidWebhookError,
@@ -98,6 +99,7 @@ interface PaystackEnvelope<T> {
   status: boolean;
   message: string;
   data: T;
+  meta?: { next?: string | null };
 }
 
 const toNumber = (amount: bigint): number => {
@@ -177,6 +179,48 @@ export class PaystackProvider implements PaymentProvider {
     return data ? { refundId, state: paystackRefundState(data.status), providerStatus: data.status } : null;
   }
 
+  async listBanks(currency: string): Promise<Bank[]> {
+    // Paged by cursor; Nigeria has a few hundred banks and fintechs.
+    const banks: Bank[] = [];
+    let next: string | null = null;
+    for (let page = 0; page < 20; page++) {
+      const params = new URLSearchParams({ currency, use_cursor: 'true', perPage: '100' });
+      if (next) params.set('next', next);
+      const env = await this.envelope<Array<{ code: string; name: string; active: boolean; is_deleted?: boolean }>>(
+        'GET',
+        `/bank?${params}`,
+      );
+      for (const b of env.data) if (b.active && !b.is_deleted) banks.push({ code: b.code, name: b.name });
+      next = env.meta?.next ?? null;
+      if (!next) break;
+    }
+    return banks;
+  }
+
+  async resolveAccount(input: { bankCode: string; accountNumber: string }) {
+    const params = new URLSearchParams({ account_number: input.accountNumber, bank_code: input.bankCode });
+    try {
+      const data = await this.call<{ account_name: string }>('GET', `/bank/resolve?${params}`);
+      return data.account_name ? { accountName: data.account_name } : null;
+    } catch (err) {
+      // Paystack answers 422 "Could not resolve account name" for unknown accounts.
+      if (err instanceof NotFound || err instanceof ProviderRejectedError) return null;
+      throw err;
+    }
+  }
+
+  async createRecipient(input: { name: string; bankCode: string; accountNumber: string; currency: string }) {
+    // Paystack returns the existing recipient for an account it already has.
+    const data = await this.call<{ recipient_code: string }>('POST', '/transferrecipient', {
+      type: 'nuban',
+      name: input.name,
+      account_number: input.accountNumber,
+      bank_code: input.bankCode,
+      currency: input.currency,
+    });
+    return { recipientCode: data.recipient_code };
+  }
+
   parseWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>): ProviderEvent {
     return parsePaystackWebhook(rawBody, headers, this.secretKey);
   }
@@ -191,6 +235,10 @@ export class PaystackProvider implements PaymentProvider {
   }
 
   private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+    return (await this.envelope<T>(method, path, body)).data;
+  }
+
+  private async envelope<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<PaystackEnvelope<T>> {
     let response: Response;
     try {
       response = await fetch(`${this.baseUrl}${path}`, {
@@ -211,6 +259,6 @@ export class PaystackProvider implements PaymentProvider {
     if (!response.ok || !json?.status) {
       throw new ProviderRejectedError(json?.message ?? `${method} ${path}: HTTP ${response.status}`);
     }
-    return json.data;
+    return json;
   }
 }

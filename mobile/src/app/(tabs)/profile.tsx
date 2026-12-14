@@ -4,6 +4,7 @@ import { Bell, ChevronRight, Download, Fingerprint, Landmark, LogOut, Percent, R
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, Switch, View } from 'react-native';
+import { payoutAccountLabel } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { biometricPref, biometricsAvailable } from '@/lib/biometrics';
 import { longDate } from '@/lib/dates';
@@ -44,7 +45,7 @@ export default function Profile() {
   const p = profile.data;
   const rows = p
     ? [
-        { icon: Landmark, label: 'Payout account', value: p.paystackRecipientCode ?? 'Not set' },
+        { icon: Landmark, label: 'Payout account', value: payoutAccountLabel(p.payoutAccount) },
         { icon: Percent, label: 'Marketplace commission', value: `${p.commissionBps / 100}%` },
         { icon: Timer, label: 'Refund window', value: `${Math.round(p.payoutHoldSeconds / 86400)} days` },
       ]

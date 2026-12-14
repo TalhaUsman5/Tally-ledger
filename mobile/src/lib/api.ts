@@ -145,6 +145,13 @@ export const api = {
 type Schemas = components['schemas'];
 
 export type Profile = Schemas['VendorProfileResponse'];
+export type PayoutAccount = Schemas['PayoutAccountResponse'];
+
+/** One line for where the money goes, e.g. "Zenith Bank ••••7891". */
+export function payoutAccountLabel(a: PayoutAccount | null | undefined): string {
+  if (!a) return 'Not set';
+  return a.source === 'verified' ? `${a.bankName} ${a.accountNumber}` : 'Set by the marketplace';
+}
 export type Balance = Pick<Schemas['BalanceResponse'], 'currency' | 'available' | 'pending'>;
 export type ActivityItem = Schemas['ActivityItemResponse'];
 export type EarningsMonth = Schemas['EarningsMonthResponse'];

@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AuthController, UsersController } from './api/auth.controller.js';
+import { BanksController } from './api/banks.controller.js';
 import { DevController } from './api/dev.controller.js';
 import { MeController, OpsController } from './api/me.controller.js';
 import { LedgerController } from './api/ledger.controller.js';
@@ -20,6 +21,7 @@ import { Database } from './db/database.js';
 import { CoreModule } from './core.module.js';
 import { IdempotencyInterceptor } from './idempotency/idempotency.interceptor.js';
 import { FxService } from './marketplace/fx.service.js';
+import { PayoutAccountsService } from './marketplace/payout-accounts.service.js';
 import { PortalService } from './marketplace/portal.service.js';
 import { StatusHistoryService } from './marketplace/status-history.service.js';
 import { BooksService } from './ledger/books.service.js';
@@ -64,6 +66,7 @@ class HealthController {
     AuthController,
     UsersController,
     MeController,
+    BanksController,
     OpsController,
     VendorsController,
     OrdersController,
@@ -72,6 +75,7 @@ class HealthController {
     DevController,
   ],
   providers: [
+    PayoutAccountsService,
     FxService,
     PortalService,
     StatusHistoryService,

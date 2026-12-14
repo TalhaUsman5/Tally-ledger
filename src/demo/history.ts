@@ -36,7 +36,8 @@ export function rng(seed: number) {
 
 export interface VendorPlan {
   name: string;
-  recipient: string;
+  /** The verified bank account payouts go to, saved when the vendor was created. */
+  bank: { code: string; name: string; accountNumber: string; accountName: string; recipient: string };
   ngnPrices: number[]; // naira
   usdPrices: number[]; // dollars
   ordersPerMonth: [number, number]; // ramps from first to second over the period
@@ -247,7 +248,10 @@ export async function apply(sql: Sql, tenantId: string, e: Event): Promise<void>
         { accountId: available.id, amount },
         { accountId: clearing.id, amount: -amount },
       ], { withdrawalId: id, vendorId: e.vendorId });
-      const recipient = await sql.one<{ paystack_recipient_code: string }>(`SELECT paystack_recipient_code FROM vendors WHERE id = $1`, [e.vendorId]);
+      const payoutAccount = await sql.one<{ id: string; recipient_code: string }>(
+        `SELECT id, recipient_code FROM payout_accounts WHERE vendor_id = $1 AND status = 'active'`,
+        [e.vendorId],
+      );
       if (e.fail) {
         await ledger.reverse(sql, {
           tenantId,
@@ -264,10 +268,10 @@ export async function apply(sql: Sql, tenantId: string, e: Event): Promise<void>
         ], { withdrawalId: id });
       }
       await sql.exec(
-        `INSERT INTO withdrawals (id, tenant_id, vendor_id, idempotency_key, currency, amount, recipient_code, status, hold_journal_id,
+        `INSERT INTO withdrawals (id, tenant_id, vendor_id, idempotency_key, currency, amount, recipient_code, payout_account_id, status, hold_journal_id,
                                   provider_transfer_code, failure_reason, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)`,
-        [id, tenantId, e.vendorId, `seed:${id}`, e.currency, amount.toString(), recipient.paystack_recipient_code, 'funds_held', journal.id, `TRF_${id.slice(0, 10)}`, null, e.at],
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)`,
+        [id, tenantId, e.vendorId, `seed:${id}`, e.currency, amount.toString(), payoutAccount.recipient_code, payoutAccount.id, 'funds_held', journal.id, `TRF_${id.slice(0, 10)}`, null, e.at],
       );
       // Funds held, transfer sent, then Paystack's answer (a failure arrives later, as the reversal above is dated).
       await sql.exec(`UPDATE withdrawals SET status = 'transfer_pending' WHERE id = $1`, [id]);
@@ -313,6 +317,14 @@ export async function importHistory(
   vendors: { id: string; plan: VendorPlan }[],
   seed: number,
 ): Promise<number> {
+  for (const v of vendors) {
+    const b = v.plan.bank;
+    await sql.exec(
+      `INSERT INTO payout_accounts (tenant_id, vendor_id, source, bank_code, bank_name, account_number, account_name, recipient_code, usable_from, created_by, created_at)
+       SELECT $1, id, 'verified', $2, $3, $4, $5, $6, created_at, 'demo import', created_at FROM vendors WHERE id = $7`,
+      [tenantId, b.code, b.name, b.accountNumber, b.accountName, b.recipient, v.id],
+    );
+  }
   const rand = rng(seed);
   const events: Event[] = [];
   for (const v of vendors) events.push(...plan(v.id, v.plan, rand));

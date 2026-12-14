@@ -3,7 +3,7 @@ import { Fingerprint, Landmark } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, TextInput, View } from 'react-native';
 import { WithdrawalRow } from '@/features/withdrawal-row';
-import { api, ApiError, type Withdrawal } from '@/lib/api';
+import { api, ApiError, payoutAccountLabel, type Withdrawal } from '@/lib/api';
 import { biometricsAvailable, confirmWithBiometrics } from '@/lib/biometrics';
 import { useIdempotencyKey } from '@/lib/idempotency';
 import { formatMoney, parseMajorInput, toInputString } from '@/lib/money';
@@ -72,12 +72,17 @@ export default function Withdraw() {
             <Card style={styles.account}>
               <IconBadge icon={Landmark} />
               <View style={{ flex: 1 }}>
-                <Text variant="label">Your payout account</Text>
+                <Text variant="label">{profile.data ? payoutAccountLabel(profile.data.payoutAccount) : '…'}</Text>
                 <Text variant="caption" color={colors.subtle}>
-                  Paystack recipient {profile.data?.paystackRecipientCode ?? '…'}
+                  {profile.data?.payoutAccount?.accountName ?? 'Your payout account'}
                 </Text>
               </View>
             </Card>
+            {profile.data?.payoutAccount?.onHold && (
+              <Notice tone="warning">
+                {`This bank account was added recently. For your safety, withdrawals to it start ${new Date(profile.data.payoutAccount.usableFrom).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })}.`}
+              </Notice>
+            )}
 
             {(balances.data?.length ?? 0) > 1 && (
               <View style={styles.row} accessibilityRole="radiogroup" accessibilityLabel="Currency">
@@ -136,7 +141,7 @@ export default function Withdraw() {
               <Text variant="display" tabular>
                 {formatMoney(minor!, ccy)}
               </Text>
-              <Line label="To" value={`Bank account · ${profile.data?.paystackRecipientCode ?? ''}`} />
+              <Line label="To" value={payoutAccountLabel(profile.data?.payoutAccount)} />
               <Line label="Fee" value="Free" />
               <Line label="Arrives" value="Usually within minutes" />
               <Line label="Left available" value={formatMoney((BigInt(available) - BigInt(minor!)).toString(), ccy)} />

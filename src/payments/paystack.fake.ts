@@ -1,7 +1,8 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { FAKE_PAYSTACK_SECRET } from '../config.js';
 import { parsePaystackWebhook, paystackChargeState, paystackRefundState, paystackTransferState } from './paystack.js';
 import {
+  type Bank,
   type Charge,
   type PaymentProvider,
   type ProviderEvent,
@@ -11,7 +12,7 @@ import {
   type Transfer,
 } from './provider.js';
 
-type Operation = 'initializeCharge' | 'initiateTransfer' | 'createRefund';
+type Operation = 'initializeCharge' | 'initiateTransfer' | 'createRefund' | 'resolveAccount';
 
 /**
  * - unavailable:   the request never reaches the provider (nothing happens)
@@ -19,6 +20,19 @@ type Operation = 'initializeCharge' | 'initiateTransfer' | 'createRefund';
  * - reject:        the provider refuses the request
  */
 export type Fault = 'unavailable' | 'lost_response' | 'reject';
+
+/** Real Nigerian bank codes, so the fake's choices look like Paystack's. */
+export const FAKE_BANKS: Bank[] = [
+  { code: '044', name: 'Access Bank' },
+  { code: '011', name: 'First Bank of Nigeria' },
+  { code: '058', name: 'Guaranty Trust Bank' },
+  { code: '999992', name: 'OPay Digital Services' },
+  { code: '033', name: 'United Bank For Africa' },
+  { code: '057', name: 'Zenith Bank' },
+];
+
+const GIVEN = ['ADAEZE', 'BABATUNDE', 'CHIOMA', 'DAVID', 'EMEKA', 'FUNMILAYO', 'GRACE', 'HAUWA', 'IFEANYI', 'JUMOKE'];
+const FAMILY = ['ADEYEMI', 'BELLO', 'CHUKWU', 'DANJUMA', 'EZE', 'FASHOLA', 'GARBA', 'HASSAN', 'IBRAHIM', 'OKAFOR'];
 
 interface FakeCharge {
   reference: string;
@@ -41,6 +55,8 @@ export class FakePaystack implements PaymentProvider {
   readonly charges = new Map<string, FakeCharge>();
   readonly transfers = new Map<string, { status: string; transferCode: string; amount: bigint }>();
   readonly refunds = new Map<string, { status: string; chargeReference: string; amount: bigint }>();
+  /** bankCode:accountNumber -> holder's name, for accounts a test sets up. */
+  readonly accounts = new Map<string, string>();
   private readonly faults = new Map<Operation, Fault>();
 
   constructor(private readonly secretKey = FAKE_PAYSTACK_SECRET) {}
@@ -57,6 +73,11 @@ export class FakePaystack implements PaymentProvider {
     charge.status = 'success';
     charge.fees = fees ?? [(charge.amount * 150n) / 10_000n, 200_000n].reduce((a, b) => (a < b ? a : b));
     return charge;
+  }
+
+  /** Makes resolveAccount answer with this name for this account. */
+  registerAccount(bankCode: string, accountNumber: string, accountName: string): void {
+    this.accounts.set(`${bankCode}:${accountNumber}`, accountName);
   }
 
   /** Paystack's own words: success, failed, reversed, otp, ... */
@@ -118,6 +139,32 @@ export class FakePaystack implements PaymentProvider {
   async fetchRefund(refundId: string): Promise<ProviderRefund | null> {
     const refund = this.refunds.get(refundId);
     return refund ? { refundId, state: paystackRefundState(refund.status), providerStatus: refund.status } : null;
+  }
+
+  async listBanks(currency: string): Promise<Bank[]> {
+    return currency === 'NGN' ? FAKE_BANKS.map((b) => ({ ...b })) : [];
+  }
+
+  /**
+   * Registered accounts answer with their name. Otherwise any 10-digit number
+   * at a known bank has a made-up holder derived from the number, except ones
+   * ending 0000, which don't exist.
+   */
+  async resolveAccount(input: { bankCode: string; accountNumber: string }) {
+    return this.withFault('resolveAccount', () => {
+      const registered = this.accounts.get(`${input.bankCode}:${input.accountNumber}`);
+      if (registered) return { accountName: registered };
+      if (!FAKE_BANKS.some((b) => b.code === input.bankCode)) return null;
+      if (!/^\d{10}$/.test(input.accountNumber) || input.accountNumber.endsWith('0000')) return null;
+      const d = input.accountNumber;
+      return { accountName: `${GIVEN[Number(d[8])]} ${FAMILY[Number(d[9])]}` };
+    });
+  }
+
+  async createRecipient(input: { name: string; bankCode: string; accountNumber: string; currency: string }) {
+    // Like Paystack, the same account gets the same recipient code.
+    const digest = createHash('sha256').update(`${input.bankCode}:${input.accountNumber}:${input.currency}`).digest('hex');
+    return { recipientCode: `RCP_${digest.slice(0, 14)}` };
   }
 
   parseWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>): ProviderEvent {

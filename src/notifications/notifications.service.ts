@@ -8,7 +8,7 @@ export interface OutboxRow {
   id: bigint;
   tenant_id: string;
   topic: string;
-  payload: { journalId?: string; kind?: string };
+  payload: { journalId?: string; kind?: string; vendorId?: string; payoutAccountId?: string };
 }
 
 interface Draft {
@@ -56,8 +56,12 @@ export class NotificationsService {
 
   /** Called by the outbox relay inside its transaction. Returns rows created. */
   async fromOutbox(sql: Sql, row: OutboxRow): Promise<number> {
-    if (row.topic !== 'ledger.journal_posted' || !row.payload.journalId) return 0;
-    const drafts = await this.draft(sql, row.tenant_id, row.payload.journalId);
+    let drafts: Draft[] = [];
+    if (row.topic === 'ledger.journal_posted' && row.payload.journalId) {
+      drafts = await this.draft(sql, row.tenant_id, row.payload.journalId);
+    } else if (row.topic === 'vendor.payout_account_changed' && row.payload.payoutAccountId) {
+      drafts = await this.draftBankChange(sql, row.tenant_id, row.payload.payoutAccountId);
+    }
     let created = 0;
     for (const d of drafts) {
       created += await sql.exec(
@@ -69,6 +73,30 @@ export class NotificationsService {
       );
     }
     return created;
+  }
+
+  /**
+   * Sent to every login of the vendor: if someone else changed the account,
+   * this is how the vendor finds out while the hold still protects them.
+   */
+  private async draftBankChange(sql: Sql, tenantId: string, payoutAccountId: string): Promise<Draft[]> {
+    const a = await sql.maybeOne<{ vendor_id: string; bank_name: string | null; account_number: string | null; account_name: string | null; usable_from: Date; marketplace: string }>(
+      `SELECT pa.vendor_id, pa.bank_name, pa.account_number, pa.account_name, pa.usable_from, t.name AS marketplace
+       FROM payout_accounts pa JOIN tenants t ON t.id = pa.tenant_id WHERE pa.tenant_id = $1 AND pa.id = $2`,
+      [tenantId, payoutAccountId],
+    );
+    if (!a) return [];
+    const where = `${a.bank_name ?? 'a new bank'} ••••${(a.account_number ?? '').slice(-4)} (${a.account_name ?? 'unverified'})`;
+    const when = a.usable_from.toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' });
+    return [
+      {
+        vendorId: a.vendor_id,
+        kind: 'payout_account_changed',
+        title: 'Payout bank account changed',
+        body: `Withdrawals will go to ${where} from ${when}. If you didn’t make this change, contact ${a.marketplace} now.`,
+        data: { payoutAccountId, screen: 'profile' },
+      },
+    ];
   }
 
   private async draft(sql: Sql, tenantId: string, journalId: string): Promise<Draft[]> {

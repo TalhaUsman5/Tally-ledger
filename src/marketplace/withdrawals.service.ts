@@ -15,7 +15,7 @@ import {
   type TransferState,
 } from '../payments/provider.js';
 import { recordReconException } from '../recon/exceptions.js';
-import type { WithdrawalRow, WithdrawalStatus } from './rows.js';
+import type { PayoutAccountRow, WithdrawalRow, WithdrawalStatus } from './rows.js';
 import { VendorsService } from './vendors.service.js';
 
 const IN_FLIGHT: WithdrawalStatus[] = ['funds_held', 'transfer_pending', 'unknown'];
@@ -59,9 +59,20 @@ export class WithdrawalsService {
         [tenant.id, idempotencyKey],
       );
       if (existing) return existing;
-      const vendor = await this.vendors.get(sql, tenant.id, vendorId);
-      if (!vendor.paystack_recipient_code) {
-        throw new AppError(422, 'missing_payout_destination', 'Vendor has no Paystack transfer recipient');
+      await this.vendors.get(sql, tenant.id, vendorId);
+      // FOR SHARE: the account can't be replaced while this withdrawal is being made.
+      const account = await sql.maybeOne<PayoutAccountRow & { on_hold: boolean }>(
+        `SELECT *, usable_from > now() AS on_hold FROM payout_accounts WHERE vendor_id = $1 AND status = 'active' FOR SHARE`,
+        [vendorId],
+      );
+      if (!account) throw new AppError(422, 'missing_payout_destination', 'Add a bank account for payouts first');
+      if (account.on_hold) {
+        throw new AppError(
+          409,
+          'payout_account_on_hold',
+          `The payout bank account was changed recently. Withdrawals to it start at ${account.usable_from.toISOString()}.`,
+          { usableFrom: account.usable_from.toISOString() },
+        );
       }
       const id = randomUUID();
       const available = await this.accounts.ensure(sql, tenant.id, vendorAvailableAccount(vendorId), input.currency);
@@ -78,16 +89,16 @@ export class WithdrawalsService {
         ],
       });
       const row = await sql.one<WithdrawalRow>(
-        `INSERT INTO withdrawals (id, tenant_id, vendor_id, idempotency_key, currency, amount, recipient_code, status, hold_journal_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'funds_held', $8) RETURNING *`,
-        [id, tenant.id, vendorId, idempotencyKey, input.currency, input.amount.toString(), vendor.paystack_recipient_code, journal.id],
+        `INSERT INTO withdrawals (id, tenant_id, vendor_id, idempotency_key, currency, amount, recipient_code, payout_account_id, status, hold_journal_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'funds_held', $9) RETURNING *`,
+        [id, tenant.id, vendorId, idempotencyKey, input.currency, input.amount.toString(), account.recipient_code, account.id, journal.id],
       );
       await this.audit.record(sql, {
         tenantId: tenant.id,
         actor,
         action: 'withdrawal.requested',
         target: { type: 'withdrawal', id },
-        details: { vendorId, currency: input.currency, amount: input.amount, recipient: vendor.paystack_recipient_code },
+        details: { vendorId, currency: input.currency, amount: input.amount, payoutAccountId: account.id, recipient: account.recipient_code },
       });
       return row;
     }, { tenantId: tenant.id });

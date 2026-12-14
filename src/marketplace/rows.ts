@@ -6,8 +6,42 @@ export interface VendorRow {
   id: string;
   tenant_id: string;
   name: string;
-  paystack_recipient_code: string | null;
   created_at: Date;
+}
+
+export interface PayoutAccountRow {
+  id: string;
+  tenant_id: string;
+  vendor_id: string;
+  source: 'verified' | 'legacy';
+  bank_code: string | null;
+  bank_name: string | null;
+  account_number: string | null;
+  account_name: string | null;
+  recipient_code: string;
+  status: 'active' | 'replaced';
+  usable_from: Date;
+  created_by: string;
+  created_at: Date;
+  replaced_at: Date | null;
+}
+
+/** ••••4567: enough for the owner to recognise, too little to reuse. */
+export const maskAccountNumber = (n: string | null) => (n ? `••••${n.slice(-4)}` : null);
+
+export function payoutAccountView(a: PayoutAccountRow, now = new Date()) {
+  return {
+    id: a.id,
+    source: a.source,
+    bankCode: a.bank_code,
+    bankName: a.bank_name,
+    accountNumber: maskAccountNumber(a.account_number),
+    accountName: a.account_name,
+    recipientCode: a.recipient_code,
+    usableFrom: a.usable_from.toISOString(),
+    onHold: a.usable_from > now,
+    createdAt: a.created_at.toISOString(),
+  };
 }
 
 export type OrderStatus = 'awaiting_payment' | 'paid' | 'settled';
@@ -77,6 +111,7 @@ export interface WithdrawalRow {
   currency: string;
   amount: bigint;
   recipient_code: string;
+  payout_account_id: string | null;
   status: WithdrawalStatus;
   hold_journal_id: string;
   provider_transfer_code: string | null;

@@ -20,7 +20,7 @@ import { DEMO_API_KEY } from './demo-constants.js';
 const VENDORS: VendorPlan[] = [
   {
     name: 'Adire Atelier',
-    recipient: 'RCP_adireatelier01',
+    bank: { code: '058', name: 'Guaranty Trust Bank', accountNumber: '0123456781', accountName: 'ADIRE ATELIER LIMITED', recipient: 'RCP_adireatelier01' },
     ngnPrices: [12_500, 18_000, 24_500, 32_000, 45_000, 68_000],
     usdPrices: [35, 60, 95, 140],
     ordersPerMonth: [9, 18],
@@ -30,7 +30,7 @@ const VENDORS: VendorPlan[] = [
   },
   {
     name: 'Mama Put Kitchen',
-    recipient: 'RCP_mamaputkitchen',
+    bank: { code: '057', name: 'Zenith Bank', accountNumber: '2034567892', accountName: 'MAMA PUT KITCHEN ENTERPRISES', recipient: 'RCP_mamaputkitchen' },
     ngnPrices: [3_500, 5_200, 7_800, 9_500],
     usdPrices: [],
     ordersPerMonth: [20, 26],
@@ -40,7 +40,7 @@ const VENDORS: VendorPlan[] = [
   },
   {
     name: 'Ikeja Gadget Hub',
-    recipient: 'RCP_ikejagadgethub',
+    bank: { code: '044', name: 'Access Bank', accountNumber: '0698765433', accountName: 'IKEJA GADGET HUB VENTURES', recipient: 'RCP_ikejagadgethub' },
     ngnPrices: [28_000, 65_000, 120_000, 245_000],
     usdPrices: [180, 320],
     ordersPerMonth: [4, 7],
@@ -70,8 +70,8 @@ try {
         const created: { id: string; plan: VendorPlan }[] = [];
         for (const p of VENDORS) {
           const v = await sql.one<{ id: string }>(
-            `INSERT INTO vendors (tenant_id, name, paystack_recipient_code, created_at) VALUES ($1, $2, $3, now() - interval '190 days') RETURNING id`,
-            [tenant.id, p.name, p.recipient],
+            `INSERT INTO vendors (tenant_id, name, created_at) VALUES ($1, $2, now() - interval '190 days') RETURNING id`,
+            [tenant.id, p.name],
           );
           created.push({ id: v.id, plan: p });
         }

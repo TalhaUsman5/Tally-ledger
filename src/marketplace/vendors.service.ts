@@ -14,10 +14,16 @@ export class VendorsService {
 
   async create(tenantId: string, input: { name: string; paystackRecipientCode?: string }): Promise<VendorRow> {
     return this.db.tx(async (sql) => {
-      const vendor = await sql.one<VendorRow>(
-        `INSERT INTO vendors (tenant_id, name, paystack_recipient_code) VALUES ($1, $2, $3) RETURNING *`,
-        [tenantId, input.name, input.paystackRecipientCode ?? null],
-      );
+      const vendor = await sql.one<VendorRow>(`INSERT INTO vendors (tenant_id, name) VALUES ($1, $2) RETURNING *`, [tenantId, input.name]);
+      if (input.paystackRecipientCode) {
+        // A recipient the marketplace created at Paystack itself: trusted as given
+        // (source 'legacy'). Vendors can replace it with a verified bank account.
+        await sql.exec(
+          `INSERT INTO payout_accounts (tenant_id, vendor_id, source, recipient_code, usable_from, created_by)
+           VALUES ($1, $2, 'legacy', $3, now(), 'service')`,
+          [tenantId, vendor.id, input.paystackRecipientCode],
+        );
+      }
       // The recipient code is where this vendor's money goes: who set it matters.
       await this.audit.record(sql, {
         tenantId,

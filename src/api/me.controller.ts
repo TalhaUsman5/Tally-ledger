@@ -1,4 +1,4 @@
-import { Body, Controller, DefaultValuePipe, Delete, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, DefaultValuePipe, Delete, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { AuditService } from '../audit/audit.service.js';
 import { RateLimiter } from '../auth/rate-limiter.js';
@@ -10,15 +10,26 @@ import { BooksService } from '../ledger/books.service.js';
 import { FxService } from '../marketplace/fx.service.js';
 import { ApprovalsService } from '../marketplace/approvals.service.js';
 import { PortalService } from '../marketplace/portal.service.js';
+import { PayoutAccountsService } from '../marketplace/payout-accounts.service.js';
 import { MACHINES } from '../marketplace/state-machines.js';
-import { type ApprovalRow, approvalView, quoteView, statusChangeView, withdrawalView } from '../marketplace/rows.js';
+import { type ApprovalRow, approvalView, payoutAccountView, quoteView, statusChangeView, withdrawalView } from '../marketplace/rows.js';
 import { StatusHistoryService } from '../marketplace/status-history.service.js';
 import { VendorsService } from '../marketplace/vendors.service.js';
 import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ReconService } from '../recon/recon.service.js';
 import { type WebhookEventRow, type WebhookState, WebhooksService } from '../webhooks/webhooks.service.js';
-import { CloseBooksDto, ConvertDto, CreateAdjustmentDto, CreateQuoteDto, CreateWithdrawalDto, DecisionDto, MarkReadDto, RegisterDeviceDto } from './dto.js';
+import {
+  CloseBooksDto,
+  ConvertDto,
+  CreateAdjustmentDto,
+  CreateQuoteDto,
+  CreateWithdrawalDto,
+  DecisionDto,
+  MarkReadDto,
+  RegisterDeviceDto,
+  SetPayoutAccountDto,
+} from './dto.js';
 import {
   ActivityPageResponse,
   BalancesResponse,
@@ -36,6 +47,8 @@ import {
   ApprovalResponse,
   AuditHeadResponse,
   AuditPageResponse,
+  PayoutAccountStateResponse,
+  SetPayoutAccountResponse,
   WebhookEventResponse,
   WebhookListResponse,
   WithdrawalListResponse,
@@ -62,6 +75,7 @@ export class MeController {
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(RateLimiter) private readonly limiter: RateLimiter,
     @Inject(StatusHistoryService) private readonly statusHistory: StatusHistoryService,
+    @Inject(PayoutAccountsService) private readonly payoutAccounts: PayoutAccountsService,
   ) {}
 
   @Get()
@@ -112,6 +126,34 @@ export class MeController {
   @ApiOkResponse({ type: PayoutsResponse })
   payouts(@CurrentUser() me: UserPrincipal): Promise<PayoutsResponse> {
     return this.portal.payouts(me.tenant.id, me.vendorId!);
+  }
+
+  @Get('payout-account')
+  @ApiOperation({ summary: 'Where my withdrawals go' })
+  @ApiOkResponse({ type: PayoutAccountStateResponse })
+  async payoutAccount(@CurrentUser() me: UserPrincipal): Promise<PayoutAccountStateResponse> {
+    const account = await this.payoutAccounts.current(me.tenant.id, me.vendorId!);
+    return { payoutAccount: account ? payoutAccountView(account) : null };
+  }
+
+  @Put('payout-account')
+  @ApiOperation({
+    summary: 'Set my payout bank account',
+    description:
+      'Look the account up first (POST /v1/banks/resolve) and send back the name the bank gave. Replacing an account puts withdrawals on hold ' +
+      "for the marketplace's bank-change hold (24 hours by default) and notifies every login of the vendor. Five changes a day.",
+  })
+  @ApiBody({ type: SetPayoutAccountDto })
+  @ApiOkResponse({ type: SetPayoutAccountResponse })
+  async setPayoutAccount(@CurrentUser() me: UserPrincipal, @Body() body: SetPayoutAccountDto): Promise<SetPayoutAccountResponse> {
+    await this.limiter.hit({ key: `payout-account:vendor:${me.vendorId}`, max: 5, windowSeconds: 86_400 });
+    const { account, changed } = await this.payoutAccounts.set(
+      me.tenant.id,
+      me.vendorId!,
+      { bankCode: body.bankCode, accountNumber: body.accountNumber, confirmedName: body.accountName },
+      `user:${me.userId}`,
+    );
+    return { payoutAccount: payoutAccountView(account), changed };
   }
 
   @Get('withdrawals')

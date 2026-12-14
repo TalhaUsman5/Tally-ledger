@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Errors } from '../common/errors.js';
 import { Database } from '../db/database.js';
 import { vendorAvailableAccount, vendorPendingAccount } from '../ledger/accounts.service.js';
-import { orderView, withdrawalView, type OrderRow, type VendorRow, type WithdrawalRow } from './rows.js';
+import { orderView, payoutAccountView, withdrawalView, type OrderRow, type PayoutAccountRow, type VendorRow, type WithdrawalRow } from './rows.js';
 
 const s = (v: bigint | null | undefined) => (v ?? 0n).toString();
 
@@ -15,25 +15,35 @@ export class PortalService {
   constructor(@Inject(Database) private readonly db: Database) {}
 
   async listVendors(tenantId: string) {
-    const rows = await this.db.tenant(tenantId).many<VendorRow>(`SELECT * FROM vendors WHERE tenant_id = $1 ORDER BY created_at, name`, [
-      tenantId,
-    ]);
-    return rows.map((v) => ({ id: v.id, name: v.name, paystackRecipientCode: v.paystack_recipient_code, createdAt: v.created_at.toISOString() }));
+    const rows = await this.db.tenant(tenantId).many<VendorRow & { recipient_code: string | null }>(
+      `SELECT v.*, pa.recipient_code FROM vendors v
+       LEFT JOIN payout_accounts pa ON pa.vendor_id = v.id AND pa.status = 'active'
+       WHERE v.tenant_id = $1 ORDER BY v.created_at, v.name`,
+      [tenantId],
+    );
+    return rows.map((v) => ({ id: v.id, name: v.name, paystackRecipientCode: v.recipient_code, createdAt: v.created_at.toISOString() }));
   }
 
   async vendor(tenantId: string, vendorId: string) {
-    const v = await this.db.tenant(tenantId).maybeOne<VendorRow & { sandbox: boolean; payout_hold_seconds: number; commission_bps: number }>(
-      `SELECT v.*, t.payout_hold_seconds, t.commission_bps FROM vendors v JOIN tenants t ON t.id = v.tenant_id
+    const v = await this.db.tenant(tenantId).maybeOne<
+      VendorRow & { sandbox: boolean; payout_hold_seconds: number; commission_bps: number; bank_change_hold_seconds: number }
+    >(
+      `SELECT v.*, t.payout_hold_seconds, t.commission_bps, t.bank_change_hold_seconds FROM vendors v JOIN tenants t ON t.id = v.tenant_id
        WHERE v.id = $1 AND v.tenant_id = $2`,
       [vendorId, tenantId],
     );
     if (!v) throw Errors.notFound('Vendor');
+    const account = await this.db
+      .tenant(tenantId)
+      .maybeOne<PayoutAccountRow>(`SELECT * FROM payout_accounts WHERE vendor_id = $1 AND status = 'active'`, [vendorId]);
     return {
       id: v.id,
       name: v.name,
-      paystackRecipientCode: v.paystack_recipient_code,
+      paystackRecipientCode: account?.recipient_code ?? null,
+      payoutAccount: account ? payoutAccountView(account) : null,
       createdAt: v.created_at.toISOString(),
       payoutHoldSeconds: v.payout_hold_seconds,
+      bankChangeHoldSeconds: v.bank_change_hold_seconds,
       commissionBps: v.commission_bps,
       sandbox: v.sandbox,
     };

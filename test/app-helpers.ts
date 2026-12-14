@@ -55,6 +55,10 @@ export class Client {
     return request(this.t.app.getHttpServer()).get(path).set('Authorization', `Bearer ${this.tenant.apiKey}`);
   }
 
+  put(path: string, body: object = {}) {
+    return request(this.t.app.getHttpServer()).put(path).set('Authorization', `Bearer ${this.tenant.apiKey}`).send(body);
+  }
+
   post(path: string, body: object = {}, idempotencyKey: string | null = randomUUID()) {
     const req = request(this.t.app.getHttpServer()).post(path).set('Authorization', `Bearer ${this.tenant.apiKey}`);
     if (idempotencyKey) req.set('Idempotency-Key', idempotencyKey);
@@ -128,5 +132,9 @@ export class UserClient {
     const req = request(this.t.app.getHttpServer()).post(path).set('Authorization', `Bearer ${this.tokens.accessToken}`);
     if (idempotencyKey) req.set('Idempotency-Key', idempotencyKey);
     return req.send(body);
+  }
+
+  put(path: string, body: object = {}) {
+    return request(this.t.app.getHttpServer()).put(path).set('Authorization', `Bearer ${this.tokens.accessToken}`).send(body);
   }
 }

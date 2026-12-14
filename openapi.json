@@ -379,6 +379,69 @@
         ]
       }
     },
+    "/v1/me/payout-account": {
+      "get": {
+        "operationId": "MeController_payoutAccount",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutAccountStateResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Where my withdrawals go",
+        "tags": [
+          "me (vendor app)"
+        ]
+      },
+      "put": {
+        "description": "Look the account up first (POST /v1/banks/resolve) and send back the name the bank gave. Replacing an account puts withdrawals on hold for the marketplace's bank-change hold (24 hours by default) and notifies every login of the vendor. Five changes a day.",
+        "operationId": "MeController_setPayoutAccount",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPayoutAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetPayoutAccountResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set my payout bank account",
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
     "/v1/me/withdrawals": {
       "get": {
         "operationId": "MeController_listWithdrawals",
@@ -702,6 +765,70 @@
         ],
         "tags": [
           "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/banks": {
+      "get": {
+        "operationId": "BanksController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Banks a payout can go to (Nigerian banks, naira)",
+        "tags": [
+          "banks"
+        ]
+      }
+    },
+    "/v1/banks/resolve": {
+      "post": {
+        "operationId": "BanksController_resolve",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolvedAccountResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ask the bank who holds an account, to show before saving it. Rate limited to 20 an hour.",
+        "tags": [
+          "banks"
         ]
       }
     },
@@ -1169,6 +1296,87 @@
         "summary": "Withdrawals whose outcome is unknown or that have been in flight for over an hour",
         "tags": [
           "ops (staff)"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/payout-account": {
+      "get": {
+        "operationId": "VendorsController_payoutAccount",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutAccountStateResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Where a vendor's withdrawals go",
+        "tags": [
+          "vendors"
+        ]
+      },
+      "put": {
+        "description": "As PUT /v1/me/payout-account: confirm the name from POST /v1/banks/resolve. A replacement starts the bank-change hold and notifies the vendor.",
+        "operationId": "VendorsController_setPayoutAccount",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPayoutAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetPayoutAccountResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set a vendor's payout bank account (verified with the bank)",
+        "tags": [
+          "vendors"
         ]
       }
     },
@@ -2518,6 +2726,74 @@
           "role"
         ]
       },
+      "PayoutAccountResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "legacy"
+            ],
+            "description": "verified: the bank confirmed the holder. legacy: a recipient code set without a bank check"
+          },
+          "bankCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "058"
+          },
+          "bankName": {
+            "type": "string",
+            "nullable": true,
+            "example": "Guaranty Trust Bank"
+          },
+          "accountNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "••••6789",
+            "description": "Last four digits only"
+          },
+          "accountName": {
+            "type": "string",
+            "nullable": true,
+            "example": "ADAEZE OKAFOR",
+            "description": "The holder's name, as the bank gave it"
+          },
+          "recipientCode": {
+            "type": "string",
+            "example": "RCP_1a2b3c4d5e"
+          },
+          "usableFrom": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Withdrawals to this account are allowed from this time"
+          },
+          "onHold": {
+            "type": "boolean",
+            "description": "True while a recent change is on hold"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "bankCode",
+          "bankName",
+          "accountNumber",
+          "accountName",
+          "recipientCode",
+          "usableFrom",
+          "onHold",
+          "createdAt"
+        ]
+      },
       "VendorProfileResponse": {
         "type": "object",
         "properties": {
@@ -2530,7 +2806,17 @@
           },
           "paystackRecipientCode": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "The active payout account’s recipient code"
+          },
+          "payoutAccount": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayoutAccountResponse"
+              }
+            ]
           },
           "createdAt": {
             "type": "string",
@@ -2538,6 +2824,10 @@
           },
           "payoutHoldSeconds": {
             "type": "number"
+          },
+          "bankChangeHoldSeconds": {
+            "type": "number",
+            "description": "How long withdrawals wait after the payout bank account changes"
           },
           "commissionBps": {
             "type": "number",
@@ -2568,8 +2858,10 @@
           "id",
           "name",
           "paystackRecipientCode",
+          "payoutAccount",
           "createdAt",
           "payoutHoldSeconds",
+          "bankChangeHoldSeconds",
           "commissionBps",
           "sandbox",
           "role",
@@ -2852,6 +3144,64 @@
         },
         "required": [
           "data"
+        ]
+      },
+      "PayoutAccountStateResponse": {
+        "type": "object",
+        "properties": {
+          "payoutAccount": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayoutAccountResponse"
+              }
+            ]
+          }
+        },
+        "required": [
+          "payoutAccount"
+        ]
+      },
+      "SetPayoutAccountDto": {
+        "type": "object",
+        "properties": {
+          "bankCode": {
+            "type": "string",
+            "example": "058",
+            "description": "Bank code from GET /v1/banks"
+          },
+          "accountNumber": {
+            "type": "string",
+            "example": "0123456789",
+            "description": "NUBAN: 10 digits"
+          },
+          "accountName": {
+            "type": "string",
+            "example": "ADAEZE OKAFOR",
+            "description": "The holder's name as POST /v1/banks/resolve returned it, confirmed by the person. If the bank now says otherwise, nothing is saved."
+          }
+        },
+        "required": [
+          "bankCode",
+          "accountNumber",
+          "accountName"
+        ]
+      },
+      "SetPayoutAccountResponse": {
+        "type": "object",
+        "properties": {
+          "payoutAccount": {
+            "$ref": "#/components/schemas/PayoutAccountResponse"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "False when this was already the account in use (nothing changed, no new hold)"
+          }
+        },
+        "required": [
+          "payoutAccount",
+          "changed"
         ]
       },
       "WithdrawalListItemResponse": {
@@ -3262,6 +3612,78 @@
         "required": [
           "token",
           "platform"
+        ]
+      },
+      "BankResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "058"
+          },
+          "name": {
+            "type": "string",
+            "example": "Guaranty Trust Bank"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ]
+      },
+      "BankListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BankResponse"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "ResolveAccountDto": {
+        "type": "object",
+        "properties": {
+          "bankCode": {
+            "type": "string",
+            "example": "058",
+            "description": "Bank code from GET /v1/banks"
+          },
+          "accountNumber": {
+            "type": "string",
+            "example": "0123456789",
+            "description": "NUBAN: 10 digits"
+          }
+        },
+        "required": [
+          "bankCode",
+          "accountNumber"
+        ]
+      },
+      "ResolvedAccountResponse": {
+        "type": "object",
+        "properties": {
+          "bank": {
+            "$ref": "#/components/schemas/BankResponse"
+          },
+          "accountNumber": {
+            "type": "string",
+            "example": "0123456789"
+          },
+          "accountName": {
+            "type": "string",
+            "example": "ADAEZE OKAFOR",
+            "description": "The holder's name according to the bank. Show it and have the person confirm it."
+          }
+        },
+        "required": [
+          "bank",
+          "accountNumber",
+          "accountName"
         ]
       },
       "CreateAdjustmentDto": {

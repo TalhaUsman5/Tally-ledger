@@ -2,7 +2,9 @@ import { Bell, ChevronRight, CircleHelp, Landmark, LogOut, Percent, ShieldCheck,
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { signOut } from '@/app/actions';
+import Link from 'next/link';
 import { Ring } from '@/components/charts';
+import { payoutAccountLabel } from '@/components/payout-account';
 import { DevTools } from '@/components/forms';
 import { Avatar, Card, Skeleton } from '@/components/ui';
 import { me, platform } from '@/lib/api';
@@ -25,7 +27,7 @@ async function Profile() {
   const days = Math.round(vendor.payoutHoldSeconds / 86_400);
 
   const rows = [
-    { icon: Landmark, label: 'Payout account', value: vendor.paystackRecipientCode ?? 'Not set' },
+    { icon: Landmark, label: 'Payout account', value: payoutAccountLabel(vendor.payoutAccount), href: '/payout-account' },
     { icon: Percent, label: 'Marketplace commission', value: `${vendor.commissionBps / 100}%` },
     { icon: Timer, label: 'Refund window', value: `${days} days` },
     { icon: Bell, label: 'Notifications', value: 'Email' },
@@ -77,14 +79,27 @@ async function Profile() {
       <div className="space-y-5">
         <Card className="p-2">
           <ul className="divide-y divide-line/70">
-            {rows.map(({ icon: Icon, label, value }) => (
-              <li key={label} className="flex items-center gap-3 px-3 py-3.5">
-                <Icon className="size-5 text-muted" aria-hidden />
-                <span className="flex-1 text-sm font-semibold">{label}</span>
-                <span className="text-xs text-subtle">{value}</span>
-                <ChevronRight className="size-4 text-subtle" aria-hidden />
-              </li>
-            ))}
+            {rows.map(({ icon: Icon, label, value, href }) => {
+              const inner = (
+                <>
+                  <Icon className="size-5 text-muted" aria-hidden />
+                  <span className="flex-1 text-sm font-semibold">{label}</span>
+                  <span className="text-xs text-subtle">{value}</span>
+                  <ChevronRight className="size-4 text-subtle" aria-hidden />
+                </>
+              );
+              return (
+                <li key={label}>
+                  {href ? (
+                    <Link href={href} className="flex items-center gap-3 rounded-2xl px-3 py-3.5 hover:bg-canvas">
+                      {inner}
+                    </Link>
+                  ) : (
+                    <div className="flex items-center gap-3 px-3 py-3.5">{inner}</div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </Card>
 

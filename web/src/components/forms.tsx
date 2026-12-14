@@ -3,8 +3,8 @@
 import clsx from 'clsx';
 import { ArrowDownUp, CircleCheck, FastForward, LoaderCircle, Sparkles, TriangleAlert } from 'lucide-react';
 import { useActionState, useEffect, useState } from 'react';
-import { convert, fastForward, requestQuote, simulateSale, withdraw, type ActionState } from '@/app/actions';
-import type { Balance } from '@/lib/api';
+import { convert, fastForward, lookupBankAccount, requestQuote, savePayoutAccount, simulateSale, withdraw, type ActionState } from '@/app/actions';
+import type { Balance, Bank } from '@/lib/api';
 import { compareMinor, formatMoney, parseMajorInput, toDecimalString } from '@/lib/money';
 import { useIdempotentAction } from './use-idempotent-action';
 
@@ -282,6 +282,90 @@ export function DevTools() {
       <div className="mt-3 empty:hidden">
         <Feedback state={last} />
       </div>
+    </div>
+  );
+}
+
+// ---- Payout account -----------------------------------------------------------------
+
+/**
+ * Two steps, so a typo can't send money to a stranger: look the account up and
+ * show the name the bank gives, then save it only once the person confirms
+ * that name. Changing the number or bank goes back to step one.
+ */
+export function PayoutAccountForm({ banks, replacing, holdHours }: { banks: Bank[]; replacing: boolean; holdHours: number }) {
+  const [bankCode, setBankCode] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [lookup, lookupAction, looking] = useActionState(lookupBankAccount, { status: 'idle' });
+  const [save, saveAction, saving] = useActionState(savePayoutAccount, { status: 'idle' });
+  const found = lookup.status === 'ok' ? lookup.data : undefined;
+  // The confirmation only counts for exactly the account that was looked up.
+  const current = found && found.bank.code === bankCode && found.accountNumber === accountNumber ? found : undefined;
+  const saved = save.status === 'ok';
+
+  return (
+    <div className="space-y-4">
+      <form action={lookupAction} className="space-y-4">
+        <div>
+          <label htmlFor="bankCode" className="text-xs font-semibold text-muted">
+            Bank
+          </label>
+          <select
+            id="bankCode"
+            name="bankCode"
+            value={bankCode}
+            onChange={(e) => setBankCode(e.target.value)}
+            className="mt-1.5 w-full rounded-2xl bg-canvas px-4 py-3.5 text-sm font-semibold ring-1 ring-line outline-none focus:ring-2 focus:ring-brand-600"
+          >
+            <option value="">Choose your bank</option>
+            {banks.map((b) => (
+              <option key={b.code} value={b.code}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="accountNumber" className="text-xs font-semibold text-muted">
+            Account number
+          </label>
+          <input
+            id="accountNumber"
+            name="accountNumber"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={10}
+            placeholder="10 digits"
+            value={accountNumber}
+            onChange={(e) => setAccountNumber(e.target.value.replace(/\D/g, '').slice(0, 10))}
+            className="tabular mt-1.5 w-full rounded-2xl bg-canvas px-4 py-3.5 text-lg font-bold tracking-wider ring-1 ring-line outline-none placeholder:text-sm placeholder:font-semibold placeholder:tracking-normal placeholder:text-subtle/70 focus:ring-2 focus:ring-brand-600"
+          />
+        </div>
+        {!current && <Feedback state={lookup} />}
+        {!current && (
+          <Submit pending={looking} disabled={!bankCode || accountNumber.length !== 10}>
+            Check account
+          </Submit>
+        )}
+      </form>
+
+      {current && !saved && (
+        <form action={saveAction} className="space-y-3 rounded-2xl bg-brand-50 p-4 ring-1 ring-brand-200">
+          <input type="hidden" name="bankCode" value={current.bank.code} />
+          <input type="hidden" name="accountNumber" value={current.accountNumber} />
+          <input type="hidden" name="accountName" value={current.accountName} />
+          <p className="text-xs font-semibold text-muted">{current.bank.name} says this account belongs to</p>
+          <p className="text-lg font-extrabold tracking-tight">{current.accountName}</p>
+          {replacing && (
+            <p className="text-xs text-warning-ink">
+              For your safety, withdrawals to a new account wait {holdHours} hours, and everyone who signs in to this store is told about the change.
+            </p>
+          )}
+          <Feedback state={save} />
+          <Submit pending={saving}>Yes, this is my account. Save it</Submit>
+        </form>
+      )}
+      <Feedback state={saved ? save : { status: 'idle' }} />
     </div>
   );
 }

@@ -456,3 +456,38 @@ and the `system:paystack:*` accounts stay: they're facts about where the money i
 provider would add a `provider` column to orders and withdrawals and one balance account
 per provider; the services wouldn't change.
 
+## 24. Payout bank accounts: checked with the bank, held after a change
+
+[`migrations/010_payout_accounts.sql`](../migrations/010_payout_accounts.sql),
+[`src/marketplace/payout-accounts.service.ts`](../src/marketplace/payout-accounts.service.ts).
+
+A vendor's payout destination used to be one opaque Paystack recipient code, never checked
+against a bank. Two things go wrong with that in practice: a mistyped account number sends
+money to a stranger, and whoever takes over a vendor's login can redirect the next payout.
+
+- **Checked with the bank.** `POST /v1/banks/resolve` asks the bank (Paystack's account
+  resolution) who holds the account, and the vendor sees that name. Saving
+  (`PUT /v1/me/payout-account`) asks again and refuses unless the bank's answer still
+  matches the name the person confirmed (`409 account_name_mismatch`; case, spacing and
+  punctuation don't count). Lookups are limited to 20 an hour per person: they reveal who
+  banks where.
+- **A hold after a change.** The first account is usable at once. Replacing it makes
+  withdrawals wait the marketplace's `bank_change_hold_seconds` (24 hours by default;
+  `409 payout_account_on_hold`), notifies every login of the vendor (feed and push, through
+  the outbox), and is audited with the old and new accounts. A stolen login can still make
+  the change; the real vendor hears about it while there's time to stop it. Saving the
+  account already in use changes nothing and restarts no hold.
+- **History, not edits.** Payout accounts are replaced, never updated or deleted (triggers),
+  so where a vendor's money was sent on any date is on record, and each withdrawal records
+  the account it went to.
+- **The database checks too.** A trigger on `withdrawals` refuses one that isn't to the
+  vendor's active account, or is inside its hold. Bank changes lock the vendor row
+  (`FOR NO KEY UPDATE`, so new orders aren't blocked) and withdrawals hold the active account
+  `FOR SHARE`, so a change and a withdrawal can't interleave.
+- **Legacy.** Recipient codes from before (and ones a marketplace passes when creating a
+  vendor through the API) are kept as `legacy` accounts and work as before. Verified accounts
+  are naira (NUBAN) only, as Paystack's resolution is.
+
+Next: changing the account will also require a second check of who's asking (step-up
+authentication), so a stolen session alone isn't enough.
+

@@ -35,12 +35,52 @@ export class GoogleSignInResponse extends TokenPairResponse {
 
 // ---- vendor (me) -------------------------------------------------------------------
 
+export class PayoutAccountResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty({ enum: ['verified', 'legacy'], description: 'verified: the bank confirmed the holder. legacy: a recipient code set without a bank check' })
+  source!: 'verified' | 'legacy';
+  @ApiProperty({ type: String, nullable: true, example: '058' }) bankCode!: string | null;
+  @ApiProperty({ type: String, nullable: true, example: 'Guaranty Trust Bank' }) bankName!: string | null;
+  @ApiProperty({ type: String, nullable: true, example: '••••6789', description: 'Last four digits only' }) accountNumber!: string | null;
+  @ApiProperty({ type: String, nullable: true, example: 'ADAEZE OKAFOR', description: "The holder's name, as the bank gave it" }) accountName!: string | null;
+  @ApiProperty({ example: 'RCP_1a2b3c4d5e' }) recipientCode!: string;
+  @ApiProperty({ ...ISO, description: 'Withdrawals to this account are allowed from this time' }) usableFrom!: string;
+  @ApiProperty({ description: 'True while a recent change is on hold' }) onHold!: boolean;
+  @ApiProperty(ISO) createdAt!: string;
+}
+
+export class PayoutAccountStateResponse {
+  @ApiProperty({ type: PayoutAccountResponse, nullable: true }) payoutAccount!: PayoutAccountResponse | null;
+}
+
+export class SetPayoutAccountResponse {
+  @ApiProperty({ type: PayoutAccountResponse }) payoutAccount!: PayoutAccountResponse;
+  @ApiProperty({ description: 'False when this was already the account in use (nothing changed, no new hold)' }) changed!: boolean;
+}
+
+export class BankResponse {
+  @ApiProperty({ example: '058' }) code!: string;
+  @ApiProperty({ example: 'Guaranty Trust Bank' }) name!: string;
+}
+
+export class BankListResponse {
+  @ApiProperty({ type: [BankResponse] }) data!: BankResponse[];
+}
+
+export class ResolvedAccountResponse {
+  @ApiProperty({ type: BankResponse }) bank!: BankResponse;
+  @ApiProperty({ example: '0123456789' }) accountNumber!: string;
+  @ApiProperty({ example: 'ADAEZE OKAFOR', description: "The holder's name according to the bank. Show it and have the person confirm it." }) accountName!: string;
+}
+
 export class VendorProfileResponse {
   @ApiProperty(UUID) id!: string;
   @ApiProperty() name!: string;
-  @ApiProperty({ type: String, nullable: true }) paystackRecipientCode!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'The active payout account’s recipient code' }) paystackRecipientCode!: string | null;
+  @ApiProperty({ type: PayoutAccountResponse, nullable: true }) payoutAccount!: PayoutAccountResponse | null;
   @ApiProperty(ISO) createdAt!: string;
   @ApiProperty() payoutHoldSeconds!: number;
+  @ApiProperty({ description: 'How long withdrawals wait after the payout bank account changes' }) bankChangeHoldSeconds!: number;
   @ApiProperty({ description: 'Marketplace commission in basis points' }) commissionBps!: number;
   @ApiProperty({ description: 'A self-serve demo store (Google sign-in) with sample history' }) sandbox!: boolean;
   @ApiProperty({ enum: ['vendor', 'ops', 'admin'] }) role!: 'vendor' | 'ops' | 'admin';

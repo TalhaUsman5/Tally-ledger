@@ -105,7 +105,9 @@ All amounts are **integer strings in minor units** (`"2500000"` = ₦25,000.00).
 
 | Method | Path | |
 |---|---|---|
-| POST | `/v1/vendors` | Create a vendor (with Paystack recipient code) |
+| POST | `/v1/vendors` | Create a vendor (optionally with a Paystack recipient code) |
+| GET/PUT | `/v1/vendors/:id/payout-account`, `/v1/me/payout-account` | A vendor's payout bank account, checked with the bank; a change starts a 24-hour hold |
+| GET/POST | `/v1/banks`, `/v1/banks/resolve` | Banks, and who holds an account (shown before saving it) |
 | GET | `/v1/vendors/:id/balances` | Available and pending per currency |
 | POST | `/v1/orders` | Create order and Paystack checkout |
 | POST | `/v1/orders/:id/fulfil` | Release escrow into the refund window |

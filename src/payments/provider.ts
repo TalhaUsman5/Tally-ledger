@@ -34,6 +34,12 @@ export interface ProviderRefund {
   providerStatus: string;
 }
 
+export interface Bank {
+  /** The provider's code for the bank, e.g. '058'. */
+  code: string;
+  name: string;
+}
+
 /** What an inbound webhook is about, in our terms. */
 export type SubjectKind = 'charge' | 'transfer' | 'refund';
 
@@ -83,6 +89,18 @@ export interface PaymentProvider {
 
   /** null when the provider has no refund with this id. */
   fetchRefund(refundId: string): Promise<ProviderRefund | null>;
+
+  /** Banks a payout can be sent to in this currency. */
+  listBanks(currency: string): Promise<Bank[]>;
+
+  /**
+   * Asks the bank who holds an account. null when there is no such account
+   * (or the bank won't say), which callers treat as "can't verify".
+   */
+  resolveAccount(input: { bankCode: string; accountNumber: string }): Promise<{ accountName: string } | null>;
+
+  /** Registers a verified account as a transfer destination; returns its code. */
+  createRecipient(input: { name: string; bankCode: string; accountNumber: string; currency: string }): Promise<{ recipientCode: string }>;
 
   /**
    * Checks the webhook's signature over the raw body, then maps it to a

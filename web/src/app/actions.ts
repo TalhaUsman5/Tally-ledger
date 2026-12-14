@@ -3,7 +3,19 @@
 import { cookies, headers } from 'next/headers';
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { anonymous, ApiError, request, asMarketplace, asVendor, me, type NewWithdrawal, type Order, type Quote } from '@/lib/api';
+import {
+  anonymous,
+  ApiError,
+  request,
+  asMarketplace,
+  asVendor,
+  me,
+  type NewWithdrawal,
+  type Order,
+  type PayoutAccount,
+  type Quote,
+  type ResolvedAccount,
+} from '@/lib/api';
 import { DEMO_ACCOUNTS } from '@/lib/demo';
 import { parseMajorInput } from '@/lib/money';
 import { accessToken, devToolsEnabled } from '@/lib/session';
@@ -33,6 +45,16 @@ function friendly(err: ApiError): string {
       return 'Still working on your last request…';
     case 'amount_too_small':
       return 'That amount is too small to convert.';
+    case 'account_not_found':
+      return 'The bank couldn’t find that account. Check the number and the bank.';
+    case 'account_name_mismatch':
+      return 'The bank now gives a different name for this account. Check it again before saving.';
+    case 'missing_payout_destination':
+      return 'Add a bank account for payouts first.';
+    case 'payout_account_on_hold':
+      return 'Your payout account was changed recently, so withdrawals are paused until the safety hold ends.';
+    case 'rate_limited':
+      return 'Too many tries for now. Wait a while and try again.';
     default:
       // Unexpected failures carry the request id, so a report leads straight to the logs.
       return err.status >= 500 && err.requestId ? `${err.message} (ref ${err.requestId})` : err.message;
@@ -104,6 +126,46 @@ export async function withdraw(_: ActionState<NewWithdrawal>, formData: FormData
           ? "We're confirming this one with Paystack. Your funds are held safely meanwhile."
           : 'Withdrawal on its way to your bank.';
     return { status: w.status === 'failed' ? 'error' : 'ok', message, data: w };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+const ACCOUNT_NUMBER = /^\d{10}$/;
+
+/** Step 1 of setting a payout account: ask the bank who holds it. Saves nothing. */
+export async function lookupBankAccount(_: ActionState<ResolvedAccount>, formData: FormData): Promise<ActionState<ResolvedAccount>> {
+  const bankCode = String(formData.get('bankCode') ?? '');
+  const accountNumber = String(formData.get('accountNumber') ?? '').replace(/\s+/g, '');
+  if (!bankCode) return { status: 'error', message: 'Choose your bank.' };
+  if (!ACCOUNT_NUMBER.test(accountNumber)) return { status: 'error', message: 'Account numbers are 10 digits.' };
+  try {
+    return { status: 'ok', data: await asVendor.post<ResolvedAccount>('/v1/banks/resolve', { bankCode, accountNumber }) };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Step 2: save it under the name the person just confirmed. */
+export async function savePayoutAccount(_: ActionState, formData: FormData): Promise<ActionState> {
+  const bankCode = String(formData.get('bankCode') ?? '');
+  const accountNumber = String(formData.get('accountNumber') ?? '');
+  const accountName = String(formData.get('accountName') ?? '');
+  if (!bankCode || !ACCOUNT_NUMBER.test(accountNumber) || !accountName) return { status: 'error', message: 'Invalid request.' };
+  try {
+    const { payoutAccount, changed } = await asVendor.put<{ payoutAccount: PayoutAccount; changed: boolean }>('/v1/me/payout-account', {
+      bankCode,
+      accountNumber,
+      accountName,
+    });
+    refresh();
+    if (!changed) return { status: 'ok', message: 'That’s already your payout account. Nothing changed.' };
+    return {
+      status: 'ok',
+      message: payoutAccount.onHold
+        ? `Saved. For your safety, withdrawals to the new account start ${new Date(payoutAccount.usableFrom).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' })}.`
+        : 'Saved. Withdrawals will go to this account.',
+    };
   } catch (err) {
     return fail(err);
   }

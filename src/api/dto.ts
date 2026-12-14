@@ -271,3 +271,24 @@ export class CloseBooksDto {
   through: string;
 }
 
+export class ResolveAccountDto {
+  @ApiProperty({ example: '058', description: 'Bank code from GET /v1/banks' })
+  @IsString()
+  @Length(1, 12)
+  bankCode: string;
+
+  @ApiProperty({ example: '0123456789', description: 'NUBAN: 10 digits' })
+  @Matches(/^\d{10}$/, { message: 'accountNumber must be 10 digits' })
+  accountNumber: string;
+}
+
+export class SetPayoutAccountDto extends ResolveAccountDto {
+  @ApiProperty({
+    example: 'ADAEZE OKAFOR',
+    description: "The holder's name as POST /v1/banks/resolve returned it, confirmed by the person. If the bank now says otherwise, nothing is saved.",
+  })
+  @IsString()
+  @Length(1, 120)
+  accountName: string;
+}
+

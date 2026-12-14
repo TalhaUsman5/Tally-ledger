@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppError } from '../common/errors.js';
 import { sha256 } from '../common/hash.js';
@@ -7,7 +7,7 @@ import type { Sql } from '../db/database.js';
 import { importHistory, type VendorPlan } from './history.js';
 
 /** Two months of a small fashion store: enough for every screen to have something on it. */
-const SANDBOX_PLAN: Omit<VendorPlan, 'name' | 'recipient'> = {
+const SANDBOX_PLAN: Omit<VendorPlan, 'name' | 'bank'> = {
   ngnPrices: [6_500, 12_000, 18_500, 27_000, 39_000],
   usdPrices: [25, 45, 80],
   ordersPerMonth: [10, 16],
@@ -54,13 +54,22 @@ export class SandboxService {
     const first = (owner.givenName ?? owner.name?.split(/\s+/)[0] ?? '').trim().slice(0, 24);
     const name = first ? `${first}’s Store` : 'Your Store';
     const vendor = await sql.one<{ id: string }>(
-      `INSERT INTO vendors (tenant_id, name, paystack_recipient_code, sandbox, created_at)
-       VALUES ($1, $2, $3, true, now() - interval '65 days') RETURNING id`,
-      [tenant.id, name, `RCP_sandbox_${randomBytes(5).toString('hex')}`],
+      `INSERT INTO vendors (tenant_id, name, sandbox, created_at)
+       VALUES ($1, $2, true, now() - interval '65 days') RETURNING id`,
+      [tenant.id, name],
     );
+    // A made-up account at a real bank code, named after the store.
+    const digits = String(randomInt(0, 1e9)).padStart(9, '0');
+    const bank = {
+      code: '058',
+      name: 'Guaranty Trust Bank',
+      accountNumber: `0${digits}`,
+      accountName: name.toUpperCase().replace(/[^A-Z0-9 ]+/g, ''),
+      recipient: `RCP_sandbox_${randomBytes(5).toString('hex')}`,
+    };
     // Seeded from the Google account, so each sandbox has its own (stable) story.
     const seed = sha256(owner.subject).readUInt32BE(0);
-    const events = await importHistory(sql, tenant.id, [{ id: vendor.id, plan: { name, recipient: '', ...SANDBOX_PLAN } }], seed);
+    const events = await importHistory(sql, tenant.id, [{ id: vendor.id, plan: { name, bank, ...SANDBOX_PLAN } }], seed);
     this.logger.log(`sandbox store ${vendor.id} created with ${events} events`);
     return { tenantId: tenant.id, vendorId: vendor.id };
   }

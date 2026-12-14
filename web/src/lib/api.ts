@@ -33,7 +33,7 @@ type Credential = { kind: 'vendor' } | { kind: 'marketplace' } | { kind: 'none' 
 
 export async function request<T>(
   cred: Credential,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT',
   path: string,
   body?: unknown,
   idempotencyKey?: string,
@@ -81,6 +81,7 @@ export async function request<T>(
 const client = (cred: Credential) => ({
   get: <T>(path: string) => request<T>(cred, 'GET', path),
   post: <T>(path: string, body: unknown, idempotencyKey?: string) => request<T>(cred, 'POST', path, body ?? {}, idempotencyKey),
+  put: <T>(path: string, body: unknown) => request<T>(cred, 'PUT', path, body ?? {}),
 });
 
 export const asVendor = client({ kind: 'vendor' });
@@ -108,6 +109,9 @@ export type ReconReport = Schemas['ReconReportResponse'];
 export type Order = Schemas['OrderResponse'];
 export type TokenPairResponse = Schemas['TokenPairResponse'];
 export type GoogleSignInResponse = Schemas['GoogleSignInResponse'];
+export type PayoutAccount = Schemas['PayoutAccountResponse'];
+export type Bank = Schemas['BankResponse'];
+export type ResolvedAccount = Schemas['ResolvedAccountResponse'];
 
 // ---- Typed reads ------------------------------------------------------------
 
@@ -124,6 +128,8 @@ export const me = {
     asVendor.get<Schemas['EarningsResponse']>(`/v1/me/earnings?currency=${currency}&months=${months}`),
   payouts: () => asVendor.get<Schemas['PayoutsResponse']>('/v1/me/payouts'),
   withdrawals: () => asVendor.get<Schemas['WithdrawalListResponse']>('/v1/me/withdrawals'),
+  payoutAccount: () => asVendor.get<Schemas['PayoutAccountStateResponse']>('/v1/me/payout-account'),
+  banks: () => asVendor.get<Schemas['BankListResponse']>('/v1/banks'),
 };
 
 export const platform = {

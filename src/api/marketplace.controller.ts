@@ -1,6 +1,6 @@
-import { Body, Controller, DefaultValuePipe, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, DefaultValuePipe, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { OrderResponse, StatusHistoryResponse } from './responses.js';
+import { OrderResponse, PayoutAccountStateResponse, SetPayoutAccountResponse, StatusHistoryResponse } from './responses.js';
 import { Errors } from '../common/errors.js';
 import { CurrentTenant, Idempotent, IdempotencyKey, type Tenant } from '../common/http.js';
 import { isCurrency, parseMinor } from '../common/money.js';
@@ -9,7 +9,8 @@ import { FxService } from '../marketplace/fx.service.js';
 import { OrdersService } from '../marketplace/orders.service.js';
 import { PortalService } from '../marketplace/portal.service.js';
 import { RefundsService } from '../marketplace/refunds.service.js';
-import { orderView, quoteView, refundView, statusChangeView, withdrawalView } from '../marketplace/rows.js';
+import { PayoutAccountsService } from '../marketplace/payout-accounts.service.js';
+import { orderView, payoutAccountView, quoteView, refundView, statusChangeView, withdrawalView } from '../marketplace/rows.js';
 import type { Entity } from '../marketplace/state-machines.js';
 import { StatusHistoryService } from '../marketplace/status-history.service.js';
 import { VendorsService } from '../marketplace/vendors.service.js';
@@ -21,6 +22,7 @@ import {
   CreateRefundDto,
   CreateVendorDto,
   CreateWithdrawalDto,
+  SetPayoutAccountDto,
 } from './dto.js';
 
 const uuid = new ParseUUIDPipe();
@@ -35,7 +37,37 @@ export class VendorsController {
     @Inject(WithdrawalsService) private readonly withdrawals: WithdrawalsService,
     @Inject(FxService) private readonly fx: FxService,
     @Inject(PortalService) private readonly portal: PortalService,
+    @Inject(PayoutAccountsService) private readonly payoutAccounts: PayoutAccountsService,
   ) {}
+
+  @Get(':vendorId/payout-account')
+  @ApiOperation({ summary: "Where a vendor's withdrawals go" })
+  @ApiOkResponse({ type: PayoutAccountStateResponse })
+  async payoutAccount(@CurrentTenant() tenant: Tenant, @Param('vendorId', uuid) vendorId: string): Promise<PayoutAccountStateResponse> {
+    const account = await this.payoutAccounts.current(tenant.id, vendorId);
+    return { payoutAccount: account ? payoutAccountView(account) : null };
+  }
+
+  @Put(':vendorId/payout-account')
+  @ApiOperation({
+    summary: "Set a vendor's payout bank account (verified with the bank)",
+    description: 'As PUT /v1/me/payout-account: confirm the name from POST /v1/banks/resolve. A replacement starts the bank-change hold and notifies the vendor.',
+  })
+  @ApiBody({ type: SetPayoutAccountDto })
+  @ApiOkResponse({ type: SetPayoutAccountResponse })
+  async setPayoutAccount(
+    @CurrentTenant() tenant: Tenant,
+    @Param('vendorId', uuid) vendorId: string,
+    @Body() body: SetPayoutAccountDto,
+  ): Promise<SetPayoutAccountResponse> {
+    const { account, changed } = await this.payoutAccounts.set(
+      tenant.id,
+      vendorId,
+      { bankCode: body.bankCode, accountNumber: body.accountNumber, confirmedName: body.accountName },
+      'service',
+    );
+    return { payoutAccount: payoutAccountView(account), changed };
+  }
 
   @Get()
   @ApiOperation({ summary: 'List vendors' })
@@ -101,7 +133,7 @@ export class VendorsController {
   @ApiBody({ type: CreateVendorDto })
   async create(@CurrentTenant() tenant: Tenant, @Body() body: CreateVendorDto) {
     const v = await this.vendors.create(tenant.id, body);
-    return { id: v.id, name: v.name, paystackRecipientCode: v.paystack_recipient_code };
+    return { id: v.id, name: v.name, paystackRecipientCode: body.paystackRecipientCode ?? null };
   }
 
   @Get(':vendorId/balances')
