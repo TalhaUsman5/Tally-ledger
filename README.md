@@ -138,7 +138,8 @@ src/marketplace/       orders/escrow, refunds, payout holds, withdrawals, FX
 src/payments/          Paystack client (HTTP + fake), webhook signatures
 src/webhooks/          ingest-then-process webhook pipeline
 src/recon/             reconciliation checks and exceptions
-src/jobs/              background workers (SKIP LOCKED / leases)
+src/jobs/              background jobs (SKIP LOCKED / leases)
+src/worker.ts          worker process: runs the jobs apart from the API
 src/auth/              JWT + refresh tokens, Google OIDC, scrypt passwords, Redis rate limiter
 src/demo/              demo history import, shared by the seed and sandbox stores
 src/notifications/     outbox → notifications → Expo push, receipts
@@ -192,7 +193,7 @@ Everything below has a free tier (check current limits: they change).
 
 Keep everything in one region: every dashboard page calls the API, and every API call queries Postgres.
 
-**Free-tier trade-offs.** Render's free API sleeps after 15 minutes without traffic and takes about a minute to wake; its background jobs (payout release, webhooks, push) pause meanwhile and catch up on waking. The [keep-warm workflow](.github/workflows/keep-warm.yml) pings it every 10 minutes, which 750 free hours a month covers for one service. Free services have no pre-deploy step, so the API migrates on boot (`MIGRATE_ON_START`), under an advisory lock.
+**Free-tier trade-offs.** Render's free API sleeps after 15 minutes without traffic and takes about a minute to wake; its background jobs (payout release, webhooks, push) pause meanwhile and catch up on waking. Free Render has no background workers, so there the jobs run inside the API process (`JOBS_ENABLED=true`, the default); `docker-compose.prod.yml` shows the intended split, a separate `worker` (`node dist/worker.js`) with the API on `JOBS_ENABLED=false`. The [keep-warm workflow](.github/workflows/keep-warm.yml) pings it every 10 minutes, which 750 free hours a month covers for one service. Free services have no pre-deploy step, so the API migrates on boot (`MIGRATE_ON_START`), under an advisory lock.
 
 ### 1. Neon (Postgres)
 

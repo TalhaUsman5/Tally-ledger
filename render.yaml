@@ -41,3 +41,7 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_SECRET
         sync: false
+      # Background jobs run inside this service: Render's free plan has no background
+      # workers. On a paid plan, set JOBS_ENABLED=false here and add a worker service
+      # (type: worker) with the same image, dockerCommand: node dist/worker.js, and
+      # the same envVars minus MIGRATE_ON_START (see docker-compose.prod.yml).

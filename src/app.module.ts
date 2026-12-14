@@ -16,21 +16,13 @@ import { SandboxService } from './demo/sandbox.service.js';
 import { RateLimiter } from './auth/rate-limiter.js';
 import { type AppConfig, CONFIG } from './config.js';
 import { Database } from './db/database.js';
-import { NotificationsService } from './notifications/notifications.service.js';
-import { ExpoPushClient, FakePushClient, PUSH_CLIENT } from './notifications/push.client.js';
 import { CoreModule } from './core.module.js';
 import { IdempotencyInterceptor } from './idempotency/idempotency.interceptor.js';
-import { JobsService } from './jobs/jobs.service.js';
 import { FxService } from './marketplace/fx.service.js';
-import { OrdersService } from './marketplace/orders.service.js';
-import { PayoutsService } from './marketplace/payouts.service.js';
 import { PortalService } from './marketplace/portal.service.js';
-import { RefundsService } from './marketplace/refunds.service.js';
-import { VendorsService } from './marketplace/vendors.service.js';
-import { WithdrawalsService } from './marketplace/withdrawals.service.js';
 import { ReconService } from './recon/recon.service.js';
 import { WebhooksController } from './webhooks/webhooks.controller.js';
-import { WebhooksService } from './webhooks/webhooks.service.js';
+import { WorkModule } from './work.module.js';
 
 @Controller('health')
 class HealthController {
@@ -64,7 +56,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [CoreModule],
+  imports: [CoreModule, WorkModule],
   controllers: [
     HealthController,
     AuthController,
@@ -78,16 +70,9 @@ class HealthController {
     DevController,
   ],
   providers: [
-    VendorsService,
-    OrdersService,
-    RefundsService,
-    PayoutsService,
-    WithdrawalsService,
     FxService,
     PortalService,
-    WebhooksService,
     ReconService,
-    JobsService,
     AuthService,
     SandboxService,
     {
@@ -97,12 +82,6 @@ class HealthController {
         c.googleClientId && c.googleClientSecret ? new GoogleOidc({ clientId: c.googleClientId, clientSecret: c.googleClientSecret }) : null,
     },
     RateLimiter,
-    NotificationsService,
-    {
-      provide: PUSH_CLIENT,
-      inject: [CONFIG],
-      useFactory: (c: AppConfig) => (c.pushMode === 'fake' ? new FakePushClient() : new ExpoPushClient(c.expoAccessToken)),
-    },
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

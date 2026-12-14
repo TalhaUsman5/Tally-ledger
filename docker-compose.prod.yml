@@ -60,12 +60,26 @@ services:
 
   api:
     build: .
-    environment: *api-env
+    environment:
+      <<: *api-env
+      # The worker below runs the background jobs, so the API only serves requests.
+      JOBS_ENABLED: "false"
     ports:
       - "${API_PORT:-3000}:3000"
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Background jobs (webhooks, outbox, payouts, withdrawals, refunds, push): the
+  # same image, another entry point. Scale it apart from the API; several copies
+  # are safe because every job claims its work with SKIP LOCKED or a lease.
+  worker:
+    build: .
+    command: ["node", "dist/worker.js"]
+    environment: *api-env
+    depends_on:
+      migrate: { condition: service_completed_successfully }
     restart: unless-stopped
 
   web:

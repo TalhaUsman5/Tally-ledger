@@ -7,17 +7,28 @@ import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import { NotificationsService, type OutboxRow } from '../notifications/notifications.service.js';
 import { WebhooksService } from '../webhooks/webhooks.service.js';
 
+export interface JobStatus {
+  everyMs: number;
+  lastStartedAt: string | null;
+  lastSucceededAt: string | null;
+  lastFailedAt: string | null;
+  lastError: string | null;
+}
+
 /**
- * In-process background workers. Every job claims work with FOR UPDATE SKIP
- * LOCKED or a lease, so running several app instances is safe: they share the
- * queue instead of doing the same work twice. A larger deployment would move
- * these onto a queue (BullMQ on Redis) without changing the jobs themselves.
+ * Background jobs. They run in the worker process (worker.ts), or inside the API
+ * when JOBS_ENABLED=true (the default, for one-instance hosts such as a free tier).
+ * Every job claims work with FOR UPDATE SKIP LOCKED or a lease, so several
+ * processes can run them at once: they share the queue instead of doing the same
+ * work twice. A larger deployment would move these onto a queue (BullMQ on Redis)
+ * without changing the jobs themselves.
  */
 @Injectable()
 export class JobsService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(JobsService.name);
   private readonly timers: NodeJS.Timeout[] = [];
   private readonly running = new Set<string>();
+  private readonly statuses = new Map<string, JobStatus>();
 
   constructor(
     @Inject(CONFIG) private readonly config: AppConfig,
@@ -30,7 +41,12 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   ) {}
 
   onApplicationBootstrap(): void {
-    if (!this.config.jobsEnabled) return;
+    if (this.config.jobsEnabled) this.start();
+  }
+
+  /** Starts the timers. Idempotent: the worker calls it whatever JOBS_ENABLED says. */
+  start(): void {
+    if (this.timers.length) return;
     this.every('webhooks', 1_000, () => this.webhooks.processBatch());
     this.every('outbox', 1_000, () => this.relayOutbox());
     this.every('payouts', 30_000, () => this.payouts.releaseDue());
@@ -43,6 +59,12 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
 
   onApplicationShutdown(): void {
     this.timers.forEach(clearInterval);
+    this.timers.length = 0;
+  }
+
+  /** When each job last ran and how it went; the worker serves this on /health. */
+  status(): Record<string, JobStatus> {
+    return Object.fromEntries(this.statuses);
   }
 
   /** Runs every job once. Used by tests and the /dev endpoints. */
@@ -81,12 +103,22 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   }
 
   private every(name: string, ms: number, job: () => Promise<unknown>): void {
+    const status: JobStatus = { everyMs: ms, lastStartedAt: null, lastSucceededAt: null, lastFailedAt: null, lastError: null };
+    this.statuses.set(name, status);
     this.timers.push(
       setInterval(() => {
         if (this.running.has(name)) return; // never overlap with ourselves
         this.running.add(name);
+        status.lastStartedAt = new Date().toISOString();
         job()
-          .catch((err: Error) => this.logger.error(`job ${name} failed: ${err.message}`))
+          .then(() => {
+            status.lastSucceededAt = new Date().toISOString();
+          })
+          .catch((err: Error) => {
+            status.lastFailedAt = new Date().toISOString();
+            status.lastError = err.message;
+            this.logger.error(`job ${name} failed: ${err.message}`);
+          })
           .finally(() => this.running.delete(name));
       }, ms),
     );
