@@ -957,6 +957,70 @@
         ]
       }
     },
+    "/v1/ops/books": {
+      "get": {
+        "operationId": "OpsController_books",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BooksResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "How far the books are closed",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/books/close": {
+      "post": {
+        "operationId": "OpsController_closeBooks",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseBooksDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloseBooksResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Close the books through a month end: snapshot every balance, then refuse journals dated in the period. Cannot be undone.",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
     "/v1/ops/reconciliation": {
       "get": {
         "operationId": "OpsController_reconciliation",
@@ -1847,6 +1911,51 @@
             "bearer": []
           }
         ],
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/v1/accounts/{accountId}/balance": {
+      "get": {
+        "operationId": "LedgerController_balanceAsOf",
+        "parameters": [
+          {
+            "name": "accountId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asOf",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "2026-11-30",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceAsOfResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "An account's balance at the end of a UTC day, from the nearest closing snapshot plus postings since",
         "tags": [
           "ledger"
         ]
@@ -3334,6 +3443,56 @@
           "hash"
         ]
       },
+      "BooksResponse": {
+        "type": "object",
+        "properties": {
+          "closedThrough": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-10-31",
+            "description": "Journals dated on or before this day are refused"
+          },
+          "closableThrough": {
+            "type": "string",
+            "example": "2026-11-30",
+            "description": "The latest month end that has passed"
+          }
+        },
+        "required": [
+          "closedThrough",
+          "closableThrough"
+        ]
+      },
+      "CloseBooksDto": {
+        "type": "object",
+        "properties": {
+          "through": {
+            "type": "string",
+            "example": "2026-11-30",
+            "description": "A month end that has passed (UTC). Journals dated on or before it are refused afterwards."
+          }
+        },
+        "required": [
+          "through"
+        ]
+      },
+      "CloseBooksResponse": {
+        "type": "object",
+        "properties": {
+          "closedThrough": {
+            "type": "string",
+            "example": "2026-11-30"
+          },
+          "accounts": {
+            "type": "number",
+            "description": "Accounts whose balance was snapshotted"
+          }
+        },
+        "required": [
+          "closedThrough",
+          "accounts"
+        ]
+      },
       "ReconCheckResponse": {
         "type": "object",
         "properties": {
@@ -3572,6 +3731,39 @@
           "type",
           "currency",
           "allowNegative"
+        ]
+      },
+      "BalanceAsOfResponse": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "asOf": {
+            "type": "string",
+            "example": "2026-11-30"
+          },
+          "balance": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "fromSnapshot": {
+            "type": "string",
+            "nullable": true,
+            "description": "The closing snapshot the figure starts from, if any"
+          }
+        },
+        "required": [
+          "accountId",
+          "currency",
+          "asOf",
+          "balance",
+          "fromSnapshot"
         ]
       },
       "JournalLineDto": {

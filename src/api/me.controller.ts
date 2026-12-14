@@ -6,6 +6,7 @@ import { Errors } from '../common/errors.js';
 import { Access, CurrentTenant, CurrentUser, Idempotent, IdempotencyKey, type Tenant, type UserPrincipal } from '../common/http.js';
 import { isCurrency, parseMinor } from '../common/money.js';
 import { Database } from '../db/database.js';
+import { BooksService } from '../ledger/books.service.js';
 import { FxService } from '../marketplace/fx.service.js';
 import { ApprovalsService } from '../marketplace/approvals.service.js';
 import { PortalService } from '../marketplace/portal.service.js';
@@ -16,7 +17,7 @@ import { VendorsService } from '../marketplace/vendors.service.js';
 import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ReconService } from '../recon/recon.service.js';
-import { ConvertDto, CreateAdjustmentDto, CreateQuoteDto, CreateWithdrawalDto, DecisionDto, MarkReadDto, RegisterDeviceDto } from './dto.js';
+import { CloseBooksDto, ConvertDto, CreateAdjustmentDto, CreateQuoteDto, CreateWithdrawalDto, DecisionDto, MarkReadDto, RegisterDeviceDto } from './dto.js';
 import {
   ActivityPageResponse,
   BalancesResponse,
@@ -28,6 +29,8 @@ import {
   ReconReportResponse,
   VendorProfileResponse,
   StatusHistoryResponse,
+  BooksResponse,
+  CloseBooksResponse,
   ApprovalListResponse,
   ApprovalResponse,
   AuditHeadResponse,
@@ -201,6 +204,7 @@ export class OpsController {
     @Inject(Database) private readonly db: Database,
     @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(BooksService) private readonly booksService: BooksService,
   ) {}
 
   @Post('adjustments')
@@ -274,6 +278,32 @@ export class OpsController {
   async auditHead(@CurrentTenant() tenant: Tenant): Promise<AuditHeadResponse> {
     const head = await this.audit.head(tenant.id);
     return { seq: head?.seq.toString() ?? null, hash: head?.hash.toString('hex') ?? null };
+  }
+
+  @Get('books')
+  @ApiOperation({ summary: 'How far the books are closed' })
+  @ApiOkResponse({ type: BooksResponse })
+  books(@CurrentTenant() tenant: Tenant): Promise<BooksResponse> {
+    return this.booksService.state(tenant.id);
+  }
+
+  @Post('books/close')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Close the books through a month end: snapshot every balance, then refuse journals dated in the period. Cannot be undone.' })
+  @ApiBody({ type: CloseBooksDto })
+  @ApiOkResponse({ type: CloseBooksResponse })
+  async closeBooks(@CurrentUser() me: UserPrincipal, @Body() body: CloseBooksDto): Promise<CloseBooksResponse> {
+    return this.db.tx(async (sql) => {
+      const closed = await this.booksService.close(sql, me.tenant.id, body.through);
+      await this.audit.record(sql, {
+        tenantId: me.tenant.id,
+        actor: `user:${me.userId}`,
+        action: 'books.closed',
+        target: { type: 'books', id: closed.closedThrough },
+        details: { accounts: closed.accounts },
+      });
+      return closed;
+    }, { tenantId: me.tenant.id });
   }
 
   @Get('reconciliation')

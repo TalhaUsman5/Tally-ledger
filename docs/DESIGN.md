@@ -388,3 +388,28 @@ in the same transaction as the status change and its audit event. Requests expir
 one of the state machines (§19). A debit the vendor can't cover fails on approval
 (insufficient funds) and leaves the request pending.
 
+## 22. Closing the books
+
+[`migrations/008_closed_periods.sql`](../migrations/008_closed_periods.sql),
+[`src/ledger/books.service.ts`](../src/ledger/books.service.ts).
+
+A tenant's staff close the books through a month end (`POST /v1/ops/books/close`), the
+"lock date" model accounting systems use:
+
+- **No back-dating into a closed period.** A trigger on `journal_entries` refuses any entry
+  whose accounting date (`effective_at`, as a UTC day) is on or before
+  `tenants.books_closed_through` (`409 period_closed`). A correction goes in the open
+  period, dated when it's made, so a reported month never changes underneath its report.
+- **Forwards only.** A second trigger refuses moving the date back; there is no reopen.
+- **Snapshots.** Closing records every account's balance and posting count at the close
+  date (`balance_snapshots`, append-only). `GET /v1/accounts/:id/balance?asOf=` starts from
+  the nearest snapshot and adds postings since, instead of summing from the first posting.
+  The reconciliation check `closed_periods` recomputes each snapshot from the postings, so
+  a closed period that changed anyway (someone bypassing the triggers) is reported.
+- **No posting slips in under a close.** Every journal insert takes a shared advisory lock
+  on the tenant's books; a close takes it exclusively before it snapshots. The close waits
+  for journals in flight, and new journals wait for the close. Shared advisory locks don't
+  block each other and write nothing to the tenant row, so normal posting isn't slowed.
+- Closing is audited (`books.closed`). The demo tenant can't close (`sandbox_signups`):
+  sandbox stores are created with months of back-dated history.
+

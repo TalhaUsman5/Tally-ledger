@@ -68,6 +68,10 @@ export function toErrorResponse(err: unknown): { status: number; body: ErrorBody
     // The app checks funds first; this is the database backstop.
     return { status: 422, body: { error: { code: 'insufficient_funds', message: 'Insufficient funds' } } };
   }
+  if (err instanceof DatabaseError && err.code === '23514' && err.constraint === 'books_closed') {
+    // A journal dated inside a closed period, or an attempt to reopen one (migrations/008).
+    return { status: 409, body: { error: { code: 'period_closed', message: err.message } } };
+  }
   return { status: 500, body: { error: { code: 'internal_error', message: 'Internal server error' } } };
 }
 

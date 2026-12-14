@@ -261,3 +261,21 @@ export class AuditHeadResponse {
   @ApiProperty({ type: String, nullable: true, description: 'Record it outside the database to anchor the chain' }) hash!: string | null;
 }
 
+export class BooksResponse {
+  @ApiProperty({ type: String, nullable: true, example: '2026-10-31', description: 'Journals dated on or before this day are refused' }) closedThrough!: string | null;
+  @ApiProperty({ example: '2026-11-30', description: 'The latest month end that has passed' }) closableThrough!: string;
+}
+
+export class CloseBooksResponse {
+  @ApiProperty({ example: '2026-11-30' }) closedThrough!: string;
+  @ApiProperty({ description: 'Accounts whose balance was snapshotted' }) accounts!: number;
+}
+
+export class BalanceAsOfResponse {
+  @ApiProperty(UUID) accountId!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty({ example: '2026-11-30' }) asOf!: string;
+  @ApiProperty(MONEY) balance!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'The closing snapshot the figure starts from, if any' }) fromSnapshot!: string | null;
+}
+

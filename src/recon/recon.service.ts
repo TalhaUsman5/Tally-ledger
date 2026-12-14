@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AUDIT_CHAIN_BREAKS_SQL } from '../audit/audit.service.js';
 import { Database } from '../db/database.js';
+import { CLOSED_PERIOD_BREAKS_SQL } from '../ledger/books.service.js';
 
 export interface ReconCheck {
   name: string;
@@ -108,6 +109,8 @@ export class ReconService {
          WHERE tenant_id = $1 AND status IN ('pending', 'processing', 'needs_review') GROUP BY currency`,
       ),
     );
+
+    add('closed_periods', 'Balances snapshotted when the books closed still equal their postings', await q(CLOSED_PERIOD_BREAKS_SQL));
 
     add('audit_chain', 'Every audit event is intact and links to the one before it', await q(AUDIT_CHAIN_BREAKS_SQL));
 

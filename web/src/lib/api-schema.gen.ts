@@ -434,6 +434,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ops/books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How far the books are closed */
+        get: operations["OpsController_books"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/books/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close the books through a month end: snapshot every balance, then refuse journals dated in the period. Cannot be undone. */
+        post: operations["OpsController_closeBooks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ops/reconciliation": {
         parameters: {
             query?: never;
@@ -827,6 +861,23 @@ export interface paths {
             cookie?: never;
         };
         get: operations["LedgerController_getAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/accounts/{accountId}/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An account's balance at the end of a UTC day, from the nearest closing snapshot plus postings since */
+        get: operations["LedgerController_balanceAsOf"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1427,6 +1478,31 @@ export interface components {
             /** @description Record it outside the database to anchor the chain */
             hash: string | null;
         };
+        BooksResponse: {
+            /**
+             * @description Journals dated on or before this day are refused
+             * @example 2026-10-31
+             */
+            closedThrough: string | null;
+            /**
+             * @description The latest month end that has passed
+             * @example 2026-11-30
+             */
+            closableThrough: string;
+        };
+        CloseBooksDto: {
+            /**
+             * @description A month end that has passed (UTC). Journals dated on or before it are refused afterwards.
+             * @example 2026-11-30
+             */
+            through: string;
+        };
+        CloseBooksResponse: {
+            /** @example 2026-11-30 */
+            closedThrough: string;
+            /** @description Accounts whose balance was snapshotted */
+            accounts: number;
+        };
         ReconCheckResponse: {
             /** @example trial_balance */
             name: string;
@@ -1523,6 +1599,20 @@ export interface components {
             currency: "NGN" | "GHS" | "KES" | "ZAR" | "USD";
             /** @default false */
             allowNegative: boolean;
+        };
+        BalanceAsOfResponse: {
+            /** Format: uuid */
+            accountId: string;
+            currency: string;
+            /** @example 2026-11-30 */
+            asOf: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            balance: string;
+            /** @description The closing snapshot the figure starts from, if any */
+            fromSnapshot: string | null;
         };
         JournalLineDto: {
             /** Format: uuid */
@@ -2155,6 +2245,48 @@ export interface operations {
             };
         };
     };
+    OpsController_books: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BooksResponse"];
+                };
+            };
+        };
+    };
+    OpsController_closeBooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseBooksDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloseBooksResponse"];
+                };
+            };
+        };
+    };
     OpsController_reconciliation: {
         parameters: {
             query?: never;
@@ -2697,6 +2829,29 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    LedgerController_balanceAsOf: {
+        parameters: {
+            query: {
+                asOf: string;
+            };
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BalanceAsOfResponse"];
+                };
             };
         };
     };

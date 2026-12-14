@@ -1,10 +1,11 @@
 import { Body, Controller, DefaultValuePipe, Get, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { AuditService } from '../audit/audit.service.js';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { ReconReportResponse } from './responses.js';
+import { BalanceAsOfResponse, ReconReportResponse } from './responses.js';
 import { Errors } from '../common/errors.js';
 import { CurrentTenant, Idempotent, IdempotencyKey, type Tenant } from '../common/http.js';
+import { AuditService } from '../audit/audit.service.js';
 import { Database } from '../db/database.js';
+import { BooksService } from '../ledger/books.service.js';
 import { AccountsService } from '../ledger/accounts.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import type { Account, Journal, Posting } from '../ledger/ledger.types.js';
@@ -53,6 +54,7 @@ export class LedgerController {
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(ReconService) private readonly recon: ReconService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(BooksService) private readonly books: BooksService,
   ) {}
 
   @Post('accounts')
@@ -75,6 +77,25 @@ export class LedgerController {
     return this.db.tx(async (sql) => {
       const account = await this.accounts.get(sql, tenant.id, accountId);
       return accountView(account, await this.accounts.balance(sql, account));
+    }, { tenantId: tenant.id });
+  }
+
+  @Get('accounts/:accountId/balance')
+  @ApiOperation({ summary: "An account's balance at the end of a UTC day, from the nearest closing snapshot plus postings since" })
+  @ApiQuery({ name: 'asOf', required: true, example: '2026-11-30' })
+  @ApiOkResponse({ type: BalanceAsOfResponse })
+  async balanceAsOf(
+    @CurrentTenant() tenant: Tenant,
+    @Param('accountId', uuid) accountId: string,
+    @Query('asOf') asOf: string,
+  ): Promise<BalanceAsOfResponse> {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf ?? '') || Number.isNaN(Date.parse(`${asOf}T00:00:00Z`))) {
+      throw Errors.validation('asOf must be a date, YYYY-MM-DD');
+    }
+    return this.db.tx(async (sql) => {
+      const account = await this.accounts.get(sql, tenant.id, accountId);
+      const { balance, fromSnapshot } = await this.books.balanceAsOf(sql, accountId, asOf);
+      return { accountId, currency: account.currency, asOf, balance: balance.toString(), fromSnapshot };
     }, { tenantId: tenant.id });
   }
 

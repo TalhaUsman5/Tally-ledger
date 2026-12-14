@@ -265,3 +265,9 @@ export class DecisionDto {
   note?: string;
 }
 
+export class CloseBooksDto {
+  @ApiProperty({ example: '2026-11-30', description: 'A month end that has passed (UTC). Journals dated on or before it are refused afterwards.' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'through must be a date, YYYY-MM-DD' })
+  through: string;
+}
+
