@@ -10,6 +10,9 @@ types.setTypeParser(types.builtins.INT8, (value: string) => BigInt(value));
  * Thin query helper over a pool or a transaction client. Services take a `Sql`
  * so they can run either standalone or inside a caller's transaction.
  */
+/** What a service needs to run queries: a pool, a transaction, or a tenant scope. */
+export type Queryable = Pick<Sql, 'many' | 'maybeOne' | 'one' | 'exec'>;
+
 export class Sql {
   constructor(private readonly runner: Pool | PoolClient) {}
 
@@ -41,12 +44,24 @@ export class Sql {
  * change (status_transitions.context). One round trip: the value is inlined,
  * so it is escaped here (request ids are validated on the way in, too).
  */
-function begin(): string {
+function begin(tenantId?: string): string {
   const ctx = currentContext();
   const tag = ctx.requestId ? `request:${ctx.requestId}` : ctx.job ? `job:${ctx.job}:${ctx.runId ?? ''}` : '';
-  if (!tag) return 'BEGIN';
-  return `BEGIN; SELECT set_config('app.context', '${tag.replaceAll("'", "''").replaceAll('\\', '')}', true)`;
+  const parts = ['BEGIN'];
+  if (tenantId !== undefined) {
+    // Row-level security (migrations/006): as ledger_tenant, every query sees and
+    // writes only this tenant's rows, whatever its WHERE clause says.
+    if (!UUID.test(tenantId)) throw new Error('tenant id must be a uuid');
+    parts.push(`SET LOCAL ROLE ${TENANT_ROLE}`, `SELECT set_config('app.tenant_id', '${tenantId}', true)`);
+  }
+  if (tag) parts.push(`SELECT set_config('app.context', '${tag.replaceAll("'", "''").replaceAll('\\', '')}', true)`);
+  return parts.join('; ');
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The database role that row-level security policies apply to (migrations/006). */
+export const TENANT_ROLE = 'ledger_tenant';
 
 // serialization_failure, deadlock_detected: safe to retry the whole transaction.
 const RETRYABLE_SQLSTATES = new Set(['40001', '40P01']);
@@ -76,12 +91,12 @@ export class Database {
    * Deadlocks and serialization failures are retried with jitter, so `fn` must
    * have no side effects outside the database.
    */
-  async tx<T>(fn: (sql: Sql) => Promise<T>, opts: { retries?: number } = {}): Promise<T> {
+  async tx<T>(fn: (sql: Sql) => Promise<T>, opts: { retries?: number; tenantId?: string } = {}): Promise<T> {
     const retries = opts.retries ?? 3;
     for (let attempt = 0; ; attempt++) {
       const client = await this.pool.connect();
       try {
-        await client.query(begin());
+        await client.query(begin(opts.tenantId));
         const result = await fn(new Sql(client));
         await client.query('COMMIT');
         return result;
@@ -96,6 +111,20 @@ export class Database {
         client.release();
       }
     }
+  }
+
+  /**
+   * Queries confined to one tenant by row-level security. Each call is its own
+   * transaction; to run several statements together use tx(fn, { tenantId }).
+   */
+  tenant(tenantId: string): Queryable {
+    const run = <T>(fn: (sql: Sql) => Promise<T>) => this.tx(fn, { tenantId });
+    return {
+      many: (text, params) => run((sql) => sql.many(text, params)),
+      maybeOne: (text, params) => run((sql) => sql.maybeOne(text, params)),
+      one: (text, params) => run((sql) => sql.one(text, params)),
+      exec: (text, params) => run((sql) => sql.exec(text, params)),
+    };
   }
 
   async close(): Promise<void> {

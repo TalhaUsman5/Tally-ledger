@@ -323,3 +323,31 @@ Postgres ([`migrations/005_state_machines.sql`](../migrations/005_state_machines
 - `GET /v1/{orders,refunds,withdrawals}/:id/history` returns the log for the tenant's
   operators, with the cause; `GET /v1/me/withdrawals/:id/history` returns a vendor's own
   withdrawal steps, without it.
+
+## 20. Row-level security
+
+Every query filters by `tenant_id`, and since [`migrations/006_row_level_security.sql`](../migrations/006_row_level_security.sql)
+Postgres enforces it as well, so one forgotten `AND tenant_id = $1` can't leak or change
+another tenant's rows.
+
+- **Two roles on one connection.** Work done for one tenant runs as the NOLOGIN role
+  `ledger_tenant`: `Database.tx(fn, { tenantId })` (or `db.tenant(id)` for single queries)
+  opens the transaction with `SET LOCAL ROLE ledger_tenant` and sets `app.tenant_id`, in the
+  same round trip as `BEGIN`. Policies on every tenant table (directly by `tenant_id`;
+  postings and balances through their account; device tokens through their user) confine
+  that role to the tenant's rows, for reads and for writes (`WITH CHECK`). `SET LOCAL`
+  ends with the transaction, so it is safe behind PgBouncer/Neon in transaction mode.
+- **What runs scoped:** the vendor portal (`/v1/me/*`), the marketplace API's reads and
+  writes (orders, refunds, withdrawals, vendors, FX, the ledger API), the ops attention list.
+- **What doesn't, by design:** background jobs and webhook handling (they find work across
+  tenants, e.g. an order by its Paystack reference), sign-in (finds the user by email before
+  the tenant is known), device registration (a phone's token moves between accounts),
+  migrations. These run as the owner role, which RLS doesn't restrict (`ENABLE`, not `FORCE`).
+- **Fails closed:** in the tenant role, an unset `app.tenant_id` is an error rather than
+  "every tenant", and tables it has no grant on (webhook_events, refresh_tokens…) can't be
+  read at all. `test/rls.spec.ts` fails if a table with a `tenant_id` lacks a policy.
+- **Cost:** a scoped single query takes three round trips (BEGIN batch, query, COMMIT)
+  instead of one; the portal's pages run a few queries each, so that's a few milliseconds
+  in-region. Policies through a parent (postings → accounts) are semi-joins on primary keys.
+- One code change it forced: an account and its balance row used to be created in one
+  statement (a CTE); a policy can't see rows its own statement inserted, so they are two.

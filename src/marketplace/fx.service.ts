@@ -48,11 +48,11 @@ export class FxService {
 
   async quote(tenant: Tenant, vendorId: string, input: { from: Currency; to: Currency; amount: bigint }): Promise<FxQuoteRow> {
     if (input.from === input.to) throw Errors.validation('from and to currencies must differ');
-    await this.vendors.get(this.db.sql, tenant.id, vendorId);
+    await this.vendors.get(this.db.tenant(tenant.id), tenant.id, vendorId);
     const rate = this.rate(input.from, input.to);
     const toAmount = convertMinor(input.amount, input.from, input.to, rate);
     if (toAmount <= 0n) throw new AppError(422, 'amount_too_small', 'Amount converts to zero');
-    return this.db.sql.one<FxQuoteRow>(
+    return this.db.tenant(tenant.id).one<FxQuoteRow>(
       `INSERT INTO fx_quotes (id, tenant_id, vendor_id, from_currency, to_currency, from_amount, to_amount, rate, expires_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9)) RETURNING *`,
       [randomUUID(), tenant.id, vendorId, input.from, input.to, input.amount.toString(), toAmount.toString(), formatRational(rate), this.config.fxQuoteTtlSeconds],
@@ -92,6 +92,6 @@ export class FxService {
         q.id,
         journal.id,
       ]);
-    });
+    }, { tenantId: tenant.id });
   }
 }

@@ -83,18 +83,17 @@ export class AccountsService {
    */
   async ensure(sql: Sql, tenantId: string, spec: AccountSpec, currency: string): Promise<Account> {
     const created = await sql.maybeOne<AccountRow>(
-      `WITH ins AS (
-         INSERT INTO accounts (tenant_id, code, type, currency, allow_negative, balance_mode)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (tenant_id, code, currency) DO NOTHING
-         RETURNING *
-       ), bal AS (
-         INSERT INTO account_balances (account_id, allow_negative)
-         SELECT id, allow_negative FROM ins WHERE balance_mode = 'eager'
-       )
-       SELECT * FROM ins`,
+      `INSERT INTO accounts (tenant_id, code, type, currency, allow_negative, balance_mode)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (tenant_id, code, currency) DO NOTHING
+       RETURNING *`,
       [tenantId, spec.code, spec.type, currency, spec.allowNegative, spec.balanceMode],
     );
+    // A separate statement, not a CTE: under row-level security the balance row's
+    // policy looks the account up, and a statement can't see its own CTE's inserts.
+    if (created && created.balance_mode === 'eager') {
+      await sql.exec(`INSERT INTO account_balances (account_id, allow_negative) VALUES ($1, $2)`, [created.id, created.allow_negative]);
+    }
     const row =
       created ??
       (await sql.one<AccountRow>(`SELECT * FROM accounts WHERE tenant_id = $1 AND code = $2 AND currency = $3`, [

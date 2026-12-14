@@ -57,19 +57,23 @@ export class LedgerController {
   @ApiOperation({ summary: 'Create (or fetch) an external account, for direct use of the ledger API' })
   @ApiBody({ type: CreateAccountDto })
   async createAccount(@CurrentTenant() tenant: Tenant, @Body() body: CreateAccountDto) {
-    const account = await this.accounts.ensure(
-      this.db.sql,
-      tenant.id,
-      { code: body.code, type: body.type, allowNegative: body.allowNegative, balanceMode: 'eager' },
-      body.currency,
-    );
-    return accountView(account, await this.accounts.balance(this.db.sql, account));
+    return this.db.tx(async (sql) => {
+      const account = await this.accounts.ensure(
+        sql,
+        tenant.id,
+        { code: body.code, type: body.type, allowNegative: body.allowNegative, balanceMode: 'eager' },
+        body.currency,
+      );
+      return accountView(account, await this.accounts.balance(sql, account));
+    }, { tenantId: tenant.id });
   }
 
   @Get('accounts/:accountId')
   async getAccount(@CurrentTenant() tenant: Tenant, @Param('accountId', uuid) accountId: string) {
-    const account = await this.accounts.get(this.db.sql, tenant.id, accountId);
-    return accountView(account, await this.accounts.balance(this.db.sql, account));
+    return this.db.tx(async (sql) => {
+      const account = await this.accounts.get(sql, tenant.id, accountId);
+      return accountView(account, await this.accounts.balance(sql, account));
+    }, { tenantId: tenant.id });
   }
 
   @Get('accounts/:accountId/postings')
@@ -82,12 +86,14 @@ export class LedgerController {
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
     @Query('before') before?: string,
   ) {
-    await this.accounts.get(this.db.sql, tenant.id, accountId);
     if (before !== undefined && !/^[1-9][0-9]*$/.test(before)) throw Errors.validation('before must be a posting id');
-    const rows = await this.ledger.listPostings(this.db.sql, accountId, {
-      before: before ? BigInt(before) : undefined,
-      limit: Math.min(Math.max(limit, 1), 200),
-    });
+    const rows = await this.db.tx(async (sql) => {
+      await this.accounts.get(sql, tenant.id, accountId);
+      return this.ledger.listPostings(sql, accountId, {
+        before: before ? BigInt(before) : undefined,
+        limit: Math.min(Math.max(limit, 1), 200),
+      });
+    }, { tenantId: tenant.id });
     return {
       data: rows.map((p) => ({ ...postingView(p), journalId: p.journalId, kind: p.kind, createdAt: p.createdAt.toISOString() })),
       nextCursor: rows.length ? rows[rows.length - 1]!.id.toString() : null,
@@ -112,13 +118,13 @@ export class LedgerController {
         metadata: body.metadata,
         lines: body.lines.map((l) => ({ accountId: l.accountId, amount: BigInt(l.amount) })),
       });
-    });
+    }, { tenantId: tenant.id });
     return journalView(result.journal);
   }
 
   @Get('journals/:journalId')
   async getJournal(@CurrentTenant() tenant: Tenant, @Param('journalId', uuid) journalId: string) {
-    return journalView(await this.ledger.getJournal(this.db.sql, tenant.id, journalId));
+    return journalView(await this.db.tx((sql) => this.ledger.getJournal(sql, tenant.id, journalId), { tenantId: tenant.id }));
   }
 
   @Get('reconciliation')

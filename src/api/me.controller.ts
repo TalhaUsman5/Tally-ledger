@@ -155,7 +155,7 @@ export class MeController {
     @Query('before') before?: string,
   ): Promise<NotificationsPageResponse> {
     if (before !== undefined && Number.isNaN(Date.parse(before))) throw Errors.validation('before must be an ISO timestamp');
-    return this.notifications.list(me.userId, { limit: Math.min(Math.max(limit, 1), 100), before });
+    return this.notifications.list(me.tenant.id, me.userId, { limit: Math.min(Math.max(limit, 1), 100), before });
   }
 
   @Post('notifications/read')
@@ -163,7 +163,7 @@ export class MeController {
   @ApiBody({ type: MarkReadDto })
   @ApiOkResponse({ type: MarkReadResponse })
   async markRead(@CurrentUser() me: UserPrincipal, @Body() body: MarkReadDto): Promise<MarkReadResponse> {
-    return { updated: await this.notifications.markRead(me.userId, body.ids ?? 'all') };
+    return { updated: await this.notifications.markRead(me.tenant.id, me.userId, body.ids ?? 'all') };
   }
 
   @Post('devices')
@@ -209,7 +209,7 @@ export class OpsController {
   @Get('withdrawals/attention')
   @ApiOperation({ summary: 'Withdrawals whose outcome is unknown or that have been in flight for over an hour' })
   async attention(@CurrentTenant() tenant: Tenant) {
-    const rows = await this.db.sql.many<Parameters<typeof withdrawalView>[0]>(
+    const rows = await this.db.tenant(tenant.id).many<Parameters<typeof withdrawalView>[0]>(
       `SELECT * FROM withdrawals
        WHERE tenant_id = $1 AND (status = 'unknown' OR (status IN ('funds_held', 'transfer_pending') AND created_at < now() - interval '1 hour'))
        ORDER BY created_at LIMIT 200`,

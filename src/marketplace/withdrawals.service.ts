@@ -77,12 +77,12 @@ export class WithdrawalsService {
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'funds_held', $8) RETURNING *`,
         [id, tenant.id, vendorId, idempotencyKey, input.currency, input.amount.toString(), vendor.paystack_recipient_code, journal.id],
       );
-    });
+    }, { tenantId: tenant.id });
     return withdrawal.status === 'funds_held' ? this.submit(withdrawal) : withdrawal;
   }
 
   async get(tenantId: string, id: string): Promise<WithdrawalRow> {
-    const w = await this.db.sql.maybeOne<WithdrawalRow>(`SELECT * FROM withdrawals WHERE id = $1 AND tenant_id = $2`, [
+    const w = await this.db.tenant(tenantId).maybeOne<WithdrawalRow>(`SELECT * FROM withdrawals WHERE id = $1 AND tenant_id = $2`, [
       id,
       tenantId,
     ]);

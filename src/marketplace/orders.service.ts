@@ -60,7 +60,7 @@ export class OrdersService {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'awaiting_payment', $9) RETURNING *`,
         [id, tenant.id, input.vendorId, idempotencyKey, input.buyerEmail, input.currency, input.amount.toString(), tenant.commissionBps, `ord-${id}`],
       );
-    });
+    }, { tenantId: tenant.id });
 
     // The provider call happens after the order is committed and never inside
     // a database transaction. On failure the client retries with the same key.
@@ -73,7 +73,7 @@ export class OrdersService {
           reference: order.paystack_reference,
           metadata: { orderId: order.id, tenantId: tenant.id },
         });
-        order = await this.db.sql.one<OrderRow>(`UPDATE orders SET authorization_url = $2 WHERE id = $1 RETURNING *`, [
+        order = await this.db.tenant(tenant.id).one<OrderRow>(`UPDATE orders SET authorization_url = $2 WHERE id = $1 RETURNING *`, [
           order.id,
           init.authorizationUrl,
         ]);
@@ -87,7 +87,7 @@ export class OrdersService {
   }
 
   async get(tenantId: string, orderId: string): Promise<OrderRow> {
-    const order = await this.db.sql.maybeOne<OrderRow>(`SELECT * FROM orders WHERE id = $1 AND tenant_id = $2`, [
+    const order = await this.db.tenant(tenantId).maybeOne<OrderRow>(`SELECT * FROM orders WHERE id = $1 AND tenant_id = $2`, [
       orderId,
       tenantId,
     ]);
@@ -202,6 +202,6 @@ export class OrdersService {
       return sql.one<OrderRow>(`UPDATE orders SET status = 'settled', settled_at = now() WHERE id = $1 RETURNING *`, [
         order.id,
       ]);
-    });
+    }, { tenantId: tenant.id });
   }
 }

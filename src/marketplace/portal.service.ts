@@ -15,14 +15,14 @@ export class PortalService {
   constructor(@Inject(Database) private readonly db: Database) {}
 
   async listVendors(tenantId: string) {
-    const rows = await this.db.sql.many<VendorRow>(`SELECT * FROM vendors WHERE tenant_id = $1 ORDER BY created_at, name`, [
+    const rows = await this.db.tenant(tenantId).many<VendorRow>(`SELECT * FROM vendors WHERE tenant_id = $1 ORDER BY created_at, name`, [
       tenantId,
     ]);
     return rows.map((v) => ({ id: v.id, name: v.name, paystackRecipientCode: v.paystack_recipient_code, createdAt: v.created_at.toISOString() }));
   }
 
   async vendor(tenantId: string, vendorId: string) {
-    const v = await this.db.sql.maybeOne<VendorRow & { sandbox: boolean; payout_hold_seconds: number; commission_bps: number }>(
+    const v = await this.db.tenant(tenantId).maybeOne<VendorRow & { sandbox: boolean; payout_hold_seconds: number; commission_bps: number }>(
       `SELECT v.*, t.payout_hold_seconds, t.commission_bps FROM vendors v JOIN tenants t ON t.id = v.tenant_id
        WHERE v.id = $1 AND v.tenant_id = $2`,
       [vendorId, tenantId],
@@ -56,7 +56,7 @@ export class PortalService {
       if (parts.length !== 3) throw Errors.validation('Invalid cursor');
       after = parts as [string, string, string];
     }
-    const rows = await this.db.sql.many<{
+    const rows = await this.db.tenant(tenantId).many<{
       journal_id: string;
       kind: string;
       effective_at: Date;
@@ -117,7 +117,7 @@ export class PortalService {
   /** Monthly sales for the last `months` months, zero-filled. */
   async earnings(tenantId: string, vendorId: string, currency: string, months: number) {
     await this.vendor(tenantId, vendorId);
-    const rows = await this.db.sql.many<{
+    const rows = await this.db.tenant(tenantId).many<{
       month: Date;
       orders: bigint;
       gross: bigint;
@@ -157,7 +157,7 @@ export class PortalService {
   /** Payout holds in the refund window, plus recent releases. */
   async payouts(tenantId: string, vendorId: string) {
     await this.vendor(tenantId, vendorId);
-    const rows = await this.db.sql.many<{
+    const rows = await this.db.tenant(tenantId).many<{
       id: string;
       order_id: string;
       currency: string;
@@ -199,7 +199,7 @@ export class PortalService {
 
   async withdrawals(tenantId: string, vendorId: string, limit: number) {
     await this.vendor(tenantId, vendorId);
-    const rows = await this.db.sql.many<WithdrawalRow>(
+    const rows = await this.db.tenant(tenantId).many<WithdrawalRow>(
       `SELECT * FROM withdrawals WHERE tenant_id = $1 AND vendor_id = $2 ORDER BY created_at DESC LIMIT $3`,
       [tenantId, vendorId, limit],
     );
@@ -208,7 +208,7 @@ export class PortalService {
 
   async orders(tenantId: string, vendorId: string, limit: number) {
     await this.vendor(tenantId, vendorId);
-    const rows = await this.db.sql.many<OrderRow>(
+    const rows = await this.db.tenant(tenantId).many<OrderRow>(
       `SELECT * FROM orders WHERE tenant_id = $1 AND vendor_id = $2 ORDER BY created_at DESC LIMIT $3`,
       [tenantId, vendorId, limit],
     );

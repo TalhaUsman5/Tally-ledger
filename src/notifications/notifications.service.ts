@@ -132,14 +132,15 @@ export class NotificationsService {
 
   // ---- In-app feed -------------------------------------------------------------
 
-  async list(userId: string, opts: { limit: number; before?: string }) {
-    const rows = await this.db.sql.many<{ id: string; kind: string; title: string; body: string; data: unknown; read_at: Date | null; created_at: Date }>(
+  async list(tenantId: string, userId: string, opts: { limit: number; before?: string }) {
+    const scoped = this.db.tenant(tenantId);
+    const rows = await scoped.many<{ id: string; kind: string; title: string; body: string; data: unknown; read_at: Date | null; created_at: Date }>(
       `SELECT id, kind, title, body, data, read_at, created_at FROM notifications
        WHERE user_id = $1 AND ($2::timestamptz IS NULL OR created_at < $2)
        ORDER BY created_at DESC, id DESC LIMIT $3`,
       [userId, opts.before ?? null, opts.limit],
     );
-    const unread = await this.db.sql.one<{ n: number }>(
+    const unread = await scoped.one<{ n: number }>(
       `SELECT count(*)::int AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL`,
       [userId],
     );
@@ -149,10 +150,11 @@ export class NotificationsService {
     };
   }
 
-  async markRead(userId: string, ids: string[] | 'all'): Promise<number> {
+  async markRead(tenantId: string, userId: string, ids: string[] | 'all'): Promise<number> {
+    const scoped = this.db.tenant(tenantId);
     return ids === 'all'
-      ? this.db.sql.exec(`UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL`, [userId])
-      : this.db.sql.exec(`UPDATE notifications SET read_at = now() WHERE user_id = $1 AND id = ANY($2::uuid[]) AND read_at IS NULL`, [userId, ids]);
+      ? scoped.exec(`UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL`, [userId])
+      : scoped.exec(`UPDATE notifications SET read_at = now() WHERE user_id = $1 AND id = ANY($2::uuid[]) AND read_at IS NULL`, [userId, ids]);
   }
 
   // ---- Devices ---------------------------------------------------------------------

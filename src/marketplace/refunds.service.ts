@@ -126,13 +126,13 @@ export class RefundsService {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10) RETURNING *`,
         [id, t, order.id, idempotencyKey, ccy, amount.toString(), stage, vendorPart.toString(), feePart.toString(), journal.id],
       );
-    });
+    }, { tenantId: tenant.id });
 
     return refund.status === 'pending' && !refund.provider_refund_id ? this.submit(refund) : refund;
   }
 
   async get(tenantId: string, refundId: string): Promise<RefundRow> {
-    const refund = await this.db.sql.maybeOne<RefundRow>(`SELECT * FROM refunds WHERE id = $1 AND tenant_id = $2`, [
+    const refund = await this.db.tenant(tenantId).maybeOne<RefundRow>(`SELECT * FROM refunds WHERE id = $1 AND tenant_id = $2`, [
       refundId,
       tenantId,
     ]);
