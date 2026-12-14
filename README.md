@@ -122,7 +122,11 @@ All amounts are **integer strings in minor units** (`"2500000"` = ₦25,000.00).
 | GET | `/v1/ops/reconciliation`, `/v1/ops/vendors`, `/v1/ops/withdrawals/attention` | Operations views (ops, admin) |
 | GET | `/health/live`, `/health/ready` | Liveness; readiness checks Postgres and reports Redis |
 
-Interactive OpenAPI docs: `http://localhost:3000/docs`.
+Interactive OpenAPI docs: `http://localhost:3000/docs`. The same document is committed as
+`openapi.json`, and the web and mobile apps compile against types generated from it
+(`api-schema.gen.ts`). After changing a response DTO in `src/api/responses.ts`, run
+`npm run api:types`; CI fails if the generated files are stale. `npm run lint:arch` checks
+module boundaries (`.dependency-cruiser.cjs`).
 
 ## Layout
 

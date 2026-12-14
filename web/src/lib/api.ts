@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { redirect } from 'next/navigation';
+import type { components } from './api-schema.gen';
 import { accessToken } from './session';
 
 /**
@@ -77,109 +78,43 @@ export const asVendor = client({ kind: 'vendor' });
 export const asMarketplace = client({ kind: 'marketplace' });
 export const anonymous = client({ kind: 'none' });
 
-// ---- Response types (amounts are integer strings in minor units) ----------
+// ---- Response types -----------------------------------------------------------
+// Generated from the API's OpenAPI document (`npm run api:types` in the repo
+// root), so a breaking API change fails this app's typecheck. Amounts are
+// integer strings in minor units.
 
-export interface Vendor {
-  id: string;
-  name: string;
-  paystackRecipientCode: string | null;
-  createdAt: string;
-  payoutHoldSeconds: number;
-  commissionBps: number;
-  /** A self-serve demo store (Google sign-in), filled with sample history. */
-  sandbox?: boolean;
-}
-
-export interface Balance {
-  currency: string;
-  available: string;
-  pending: string;
-}
-
-export interface ActivityItem {
-  journalId: string;
-  kind: string;
-  effectiveAt: string;
-  currency: string;
-  net: string;
-  availableDelta: string;
-  pendingDelta: string;
-  orderId: string | null;
-  withdrawalId: string | null;
-  refundId: string | null;
-  quoteId: string | null;
-}
-
-export interface EarningsMonth {
-  month: string; // YYYY-MM
-  orders: number;
-  gross: string;
-  commission: string;
-  refunds: string;
-  net: string;
-}
-
-export interface PayoutHold {
-  id: string;
-  orderId: string;
-  currency: string;
-  amount: string;
-  settledAmount: string;
-  refundedTotal: string;
-  status: 'pending' | 'released';
-  settledAt: string;
-  releaseAt: string;
-  releasedAt: string | null;
-  blockedByRefund: boolean;
-}
-
-export type WithdrawalStatus = 'funds_held' | 'transfer_pending' | 'unknown' | 'completed' | 'failed' | 'reversed';
-
-export interface Withdrawal {
-  id: string;
-  status: WithdrawalStatus;
-  currency: string;
-  amount: string;
-  providerTransferCode: string | null;
-  failureReason: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface Quote {
-  id: string;
-  fromCurrency: string;
-  toCurrency: string;
-  fromAmount: string;
-  toAmount: string;
-  rate: string;
-  expiresAt: string;
-  usedAt: string | null;
-  journalId: string | null;
-}
-
-export interface ReconReport {
-  ok: boolean;
-  checkedAt: string;
-  checks: { name: string; description: string; ok: boolean }[];
-  openExceptions: unknown[];
-}
+type Schemas = components['schemas'];
+export type Vendor = Schemas['VendorProfileResponse'];
+/** What the UI shows of a balance (pages also build zero balances for empty wallets). */
+export type Balance = Pick<Schemas['BalanceResponse'], 'currency' | 'available' | 'pending'>;
+export type ActivityItem = Schemas['ActivityItemResponse'];
+export type EarningsMonth = Schemas['EarningsMonthResponse'];
+export type PayoutHold = Schemas['PayoutHoldResponse'];
+export type Withdrawal = Schemas['WithdrawalListItemResponse'];
+/** As returned when a withdrawal is created (the list adds updatedAt). */
+export type NewWithdrawal = Schemas['WithdrawalResponse'];
+export type WithdrawalStatus = Withdrawal['status'];
+export type Quote = Schemas['FxQuoteResponse'];
+export type ReconReport = Schemas['ReconReportResponse'];
+export type Order = Schemas['OrderResponse'];
+export type TokenPairResponse = Schemas['TokenPairResponse'];
+export type GoogleSignInResponse = Schemas['GoogleSignInResponse'];
 
 // ---- Typed reads ------------------------------------------------------------
 
 /** The signed-in vendor's data. No vendor id anywhere: the token says who. */
 export const me = {
-  profile: () => asVendor.get<Vendor & { marketplace: string }>('/v1/me'),
-  balances: () => asVendor.get<{ balances: Balance[] }>('/v1/me/balances'),
+  profile: () => asVendor.get<Vendor>('/v1/me'),
+  balances: () => asVendor.get<Schemas['BalancesResponse']>('/v1/me/balances'),
   activity: (q: { currency?: string; direction?: string; cursor?: string; limit?: number } = {}) => {
     const params = new URLSearchParams();
     for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') params.set(k, String(v));
-    return asVendor.get<{ data: ActivityItem[]; nextCursor: string | null }>(`/v1/me/activity?${params}`);
+    return asVendor.get<Schemas['ActivityPageResponse']>(`/v1/me/activity?${params}`);
   },
   earnings: (currency: string, months: number) =>
-    asVendor.get<{ currency: string; months: EarningsMonth[] }>(`/v1/me/earnings?currency=${currency}&months=${months}`),
-  payouts: () => asVendor.get<{ data: PayoutHold[] }>('/v1/me/payouts'),
-  withdrawals: () => asVendor.get<{ data: Withdrawal[] }>('/v1/me/withdrawals'),
+    asVendor.get<Schemas['EarningsResponse']>(`/v1/me/earnings?currency=${currency}&months=${months}`),
+  payouts: () => asVendor.get<Schemas['PayoutsResponse']>('/v1/me/payouts'),
+  withdrawals: () => asVendor.get<Schemas['WithdrawalListResponse']>('/v1/me/withdrawals'),
 };
 
 export const platform = {

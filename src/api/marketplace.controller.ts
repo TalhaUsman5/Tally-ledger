@@ -1,5 +1,6 @@
 import { Body, Controller, DefaultValuePipe, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { OrderResponse } from './responses.js';
 import { Errors } from '../common/errors.js';
 import { CurrentTenant, Idempotent, IdempotencyKey, type Tenant } from '../common/http.js';
 import { isCurrency, parseMinor } from '../common/money.js';
@@ -152,7 +153,8 @@ export class OrdersController {
   @Idempotent()
   @ApiOperation({ summary: 'Create an order and a Paystack checkout; paid funds are held in escrow' })
   @ApiBody({ type: CreateOrderDto })
-  async create(@CurrentTenant() tenant: Tenant, @Body() body: CreateOrderDto, @IdempotencyKey() key: string) {
+  @ApiCreatedResponse({ type: OrderResponse })
+  async create(@CurrentTenant() tenant: Tenant, @Body() body: CreateOrderDto, @IdempotencyKey() key: string): Promise<OrderResponse> {
     const order = await this.orders.create(
       tenant,
       { vendorId: body.vendorId, currency: body.currency, amount: parseMinor(body.amount), buyerEmail: body.buyerEmail },
@@ -162,7 +164,8 @@ export class OrdersController {
   }
 
   @Get('orders/:orderId')
-  async get(@CurrentTenant() tenant: Tenant, @Param('orderId', uuid) orderId: string) {
+  @ApiOkResponse({ type: OrderResponse })
+  async get(@CurrentTenant() tenant: Tenant, @Param('orderId', uuid) orderId: string): Promise<OrderResponse> {
     return orderView(await this.orders.get(tenant.id, orderId));
   }
 
@@ -170,7 +173,8 @@ export class OrdersController {
   @Idempotent()
   @HttpCode(200)
   @ApiOperation({ summary: 'Release escrow: vendor share to pending (refund window), commission to revenue' })
-  async fulfil(@CurrentTenant() tenant: Tenant, @Param('orderId', uuid) orderId: string) {
+  @ApiOkResponse({ type: OrderResponse })
+  async fulfil(@CurrentTenant() tenant: Tenant, @Param('orderId', uuid) orderId: string): Promise<OrderResponse> {
     return orderView(await this.orders.fulfil(tenant, orderId));
   }
 

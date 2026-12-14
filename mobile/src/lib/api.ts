@@ -1,4 +1,5 @@
 import { API_URL } from './config';
+import type { components } from './api-schema.gen';
 import { secureStorage } from './secure-storage';
 
 export class ApiError extends Error {
@@ -17,11 +18,9 @@ export class ApiError extends Error {
   }
 }
 
-export interface Tokens {
-  accessToken: string;
-  accessTokenExpiresAt: string;
-  refreshToken: string;
-}
+export type TokenPair = components['schemas']['TokenPairResponse'];
+/** The part of a token pair the app keeps in secure storage. */
+export type Tokens = Pick<TokenPair, 'accessToken' | 'accessTokenExpiresAt' | 'refreshToken'>;
 
 const TOKENS_KEY = 'tally.tokens';
 const TIMEOUT_MS = 15_000;
@@ -36,7 +35,7 @@ export const session = {
     tokens = raw ? (JSON.parse(raw) as Tokens) : null;
     return tokens !== null;
   },
-  async save(next: Tokens): Promise<void> {
+  async save(next: TokenPair | Tokens): Promise<void> {
     tokens = { accessToken: next.accessToken, accessTokenExpiresAt: next.accessTokenExpiresAt, refreshToken: next.refreshToken };
     await secureStorage.set(TOKENS_KEY, JSON.stringify(tokens));
   },
@@ -140,94 +139,26 @@ export const api = {
 };
 
 // ---- Types returned by /v1/me ----------------------------------------------------------
+// Generated from the API's OpenAPI document (`npm run api:types` at the repo root), so a
+// change to a response shape breaks this app's typecheck instead of its screens.
 
-export interface Profile {
-  id: string;
-  name: string;
-  paystackRecipientCode: string | null;
-  createdAt: string;
-  payoutHoldSeconds: number;
-  commissionBps: number;
-  role: string;
-  userId: string;
-  marketplace: string;
-}
+type Schemas = components['schemas'];
 
-export interface Balance {
-  currency: string;
-  available: string;
-  pending: string;
-}
-
-export interface ActivityItem {
-  journalId: string;
-  kind: string;
-  effectiveAt: string;
-  currency: string;
-  net: string;
-  availableDelta: string;
-  pendingDelta: string;
-  orderId: string | null;
-  withdrawalId: string | null;
-  refundId: string | null;
-  quoteId: string | null;
-}
+export type Profile = Schemas['VendorProfileResponse'];
+export type Balance = Pick<Schemas['BalanceResponse'], 'currency' | 'available' | 'pending'>;
+export type ActivityItem = Schemas['ActivityItemResponse'];
+export type EarningsMonth = Schemas['EarningsMonthResponse'];
+export type PayoutHold = Schemas['PayoutHoldResponse'];
+export type Withdrawal = Schemas['WithdrawalResponse'];
+export type WithdrawalStatus = Withdrawal['status'];
+export type Quote = Schemas['FxQuoteResponse'];
 
 export interface Page<T> {
   data: T[];
   nextCursor: string | null;
 }
 
-export interface EarningsMonth {
-  month: string;
-  orders: number;
-  gross: string;
-  commission: string;
-  refunds: string;
-  net: string;
-}
-
-export interface PayoutHold {
-  id: string;
-  orderId: string;
-  currency: string;
-  amount: string;
-  refundedTotal: string;
-  status: 'pending' | 'released';
-  settledAt: string;
-  releaseAt: string;
-  releasedAt: string | null;
-  blockedByRefund: boolean;
-}
-
-export type WithdrawalStatus = 'funds_held' | 'transfer_pending' | 'unknown' | 'completed' | 'failed' | 'reversed';
-
-export interface Withdrawal {
-  id: string;
-  status: WithdrawalStatus;
-  currency: string;
-  amount: string;
-  failureReason: string | null;
-  createdAt: string;
-}
-
-export interface Quote {
-  id: string;
-  fromCurrency: string;
-  toCurrency: string;
-  fromAmount: string;
-  toAmount: string;
-  rate: string;
-  expiresAt: string;
-  usedAt: string | null;
-}
-
-export interface AppNotification {
-  id: string;
-  kind: string;
-  title: string;
-  body: string;
+/** The API types `data` loosely; these are the deep-link keys the app reads. */
+export type AppNotification = Omit<Schemas['NotificationResponse'], 'data'> & {
   data: { screen?: string; orderId?: string; withdrawalId?: string };
-  read: boolean;
-  createdAt: string;
-}
+};

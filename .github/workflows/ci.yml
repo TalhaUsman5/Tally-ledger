@@ -40,6 +40,13 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint:arch # module boundaries (.dependency-cruiser.cjs)
       - run: npm run build
+      # The web and mobile apps compile against types generated from this API's OpenAPI
+      # document; fail if a response shape changed without regenerating them.
+      - name: Generated API types are up to date
+        run: |
+          node scripts/openapi.mjs
+          npm run api:gen
+          git diff --exit-code -- openapi.json web/src/lib/api-schema.gen.ts mobile/src/lib/api-schema.gen.ts
       # Concurrency, idempotency, crash recovery, webhooks, auth/RBAC, Google sign-in.
       - run: npm test
 

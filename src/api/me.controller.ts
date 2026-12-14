@@ -1,5 +1,5 @@
 import { Body, Controller, DefaultValuePipe, Delete, Get, HttpCode, Inject, ParseIntPipe, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { RateLimiter } from '../auth/rate-limiter.js';
 import { Errors } from '../common/errors.js';
 import { Access, CurrentTenant, CurrentUser, Idempotent, IdempotencyKey, type Tenant, type UserPrincipal } from '../common/http.js';
@@ -13,6 +13,19 @@ import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ReconService } from '../recon/recon.service.js';
 import { ConvertDto, CreateQuoteDto, CreateWithdrawalDto, MarkReadDto, RegisterDeviceDto } from './dto.js';
+import {
+  ActivityPageResponse,
+  BalancesResponse,
+  EarningsResponse,
+  FxQuoteResponse,
+  MarkReadResponse,
+  NotificationsPageResponse,
+  PayoutsResponse,
+  ReconReportResponse,
+  VendorProfileResponse,
+  WithdrawalListResponse,
+  WithdrawalResponse,
+} from './responses.js';
 
 const WITHDRAWALS_PER_HOUR = 10;
 
@@ -37,12 +50,14 @@ export class MeController {
 
   @Get()
   @ApiOperation({ summary: 'The signed-in vendor' })
-  async profile(@CurrentUser() me: UserPrincipal) {
+  @ApiOkResponse({ type: VendorProfileResponse })
+  async profile(@CurrentUser() me: UserPrincipal): Promise<VendorProfileResponse> {
     return { ...(await this.portal.vendor(me.tenant.id, me.vendorId!)), role: me.role, userId: me.userId, marketplace: me.tenant.name };
   }
 
   @Get('balances')
-  async balances(@CurrentUser() me: UserPrincipal) {
+  @ApiOkResponse({ type: BalancesResponse })
+  async balances(@CurrentUser() me: UserPrincipal): Promise<BalancesResponse> {
     return { vendorId: me.vendorId, balances: await this.vendors.balances(me.tenant.id, me.vendorId!) };
   }
 
@@ -51,13 +66,14 @@ export class MeController {
   @ApiQuery({ name: 'direction', required: false, enum: ['in', 'out'] })
   @ApiQuery({ name: 'cursor', required: false })
   @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: ActivityPageResponse })
   activity(
     @CurrentUser() me: UserPrincipal,
     @Query('limit', new DefaultValuePipe(30), ParseIntPipe) limit: number,
     @Query('currency') currency?: string,
     @Query('direction') direction?: string,
     @Query('cursor') cursor?: string,
-  ) {
+  ): Promise<ActivityPageResponse> {
     if (currency !== undefined && !isCurrency(currency)) throw Errors.validation('Unsupported currency');
     if (direction !== undefined && direction !== 'in' && direction !== 'out') throw Errors.validation('direction must be in or out');
     return this.portal.activity(me.tenant.id, me.vendorId!, { currency, direction, cursor, limit: Math.min(Math.max(limit, 1), 100) });
@@ -66,22 +82,25 @@ export class MeController {
   @Get('earnings')
   @ApiQuery({ name: 'currency', required: false })
   @ApiQuery({ name: 'months', required: false })
+  @ApiOkResponse({ type: EarningsResponse })
   earnings(
     @CurrentUser() me: UserPrincipal,
     @Query('months', new DefaultValuePipe(6), ParseIntPipe) months: number,
     @Query('currency', new DefaultValuePipe('NGN')) currency: string,
-  ) {
+  ): Promise<EarningsResponse> {
     if (!isCurrency(currency)) throw Errors.validation('Unsupported currency');
     return this.portal.earnings(me.tenant.id, me.vendorId!, currency, Math.min(Math.max(months, 1), 24));
   }
 
   @Get('payouts')
-  payouts(@CurrentUser() me: UserPrincipal) {
+  @ApiOkResponse({ type: PayoutsResponse })
+  payouts(@CurrentUser() me: UserPrincipal): Promise<PayoutsResponse> {
     return this.portal.payouts(me.tenant.id, me.vendorId!);
   }
 
   @Get('withdrawals')
-  listWithdrawals(@CurrentUser() me: UserPrincipal) {
+  @ApiOkResponse({ type: WithdrawalListResponse })
+  listWithdrawals(@CurrentUser() me: UserPrincipal): Promise<WithdrawalListResponse> {
     return this.portal.withdrawals(me.tenant.id, me.vendorId!, 50);
   }
 
@@ -89,7 +108,8 @@ export class MeController {
   @Idempotent()
   @ApiOperation({ summary: 'Withdraw available balance to the vendor’s bank. Rate limited to 10 an hour.' })
   @ApiBody({ type: CreateWithdrawalDto })
-  async withdraw(@CurrentUser() me: UserPrincipal, @Body() body: CreateWithdrawalDto, @IdempotencyKey() key: string) {
+  @ApiCreatedResponse({ type: WithdrawalResponse })
+  async withdraw(@CurrentUser() me: UserPrincipal, @Body() body: CreateWithdrawalDto, @IdempotencyKey() key: string): Promise<WithdrawalResponse> {
     // Counted only when the handler runs: an idempotent replay costs nothing.
     await this.limiter.hit({ key: `withdraw:vendor:${me.vendorId}`, max: WITHDRAWALS_PER_HOUR, windowSeconds: 3600 });
     const w = await this.withdrawals.create(me.tenant, me.vendorId!, { currency: body.currency, amount: parseMinor(body.amount) }, key);
@@ -98,25 +118,28 @@ export class MeController {
 
   @Post('fx-quotes')
   @ApiBody({ type: CreateQuoteDto })
-  async quote(@CurrentUser() me: UserPrincipal, @Body() body: CreateQuoteDto) {
+  @ApiCreatedResponse({ type: FxQuoteResponse })
+  async quote(@CurrentUser() me: UserPrincipal, @Body() body: CreateQuoteDto): Promise<FxQuoteResponse> {
     return quoteView(await this.fx.quote(me.tenant, me.vendorId!, { from: body.from, to: body.to, amount: parseMinor(body.amount) }));
   }
 
   @Post('fx-conversions')
   @Idempotent()
   @ApiBody({ type: ConvertDto })
-  async convert(@CurrentUser() me: UserPrincipal, @Body() body: ConvertDto) {
+  @ApiCreatedResponse({ type: FxQuoteResponse })
+  async convert(@CurrentUser() me: UserPrincipal, @Body() body: ConvertDto): Promise<FxQuoteResponse> {
     return quoteView(await this.fx.convert(me.tenant, me.vendorId!, body.quoteId));
   }
 
   @Get('notifications')
   @ApiQuery({ name: 'before', required: false, description: 'ISO timestamp cursor' })
   @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: NotificationsPageResponse })
   listNotifications(
     @CurrentUser() me: UserPrincipal,
     @Query('limit', new DefaultValuePipe(30), ParseIntPipe) limit: number,
     @Query('before') before?: string,
-  ) {
+  ): Promise<NotificationsPageResponse> {
     if (before !== undefined && Number.isNaN(Date.parse(before))) throw Errors.validation('before must be an ISO timestamp');
     return this.notifications.list(me.userId, { limit: Math.min(Math.max(limit, 1), 100), before });
   }
@@ -124,7 +147,8 @@ export class MeController {
   @Post('notifications/read')
   @HttpCode(200)
   @ApiBody({ type: MarkReadDto })
-  async markRead(@CurrentUser() me: UserPrincipal, @Body() body: MarkReadDto) {
+  @ApiOkResponse({ type: MarkReadResponse })
+  async markRead(@CurrentUser() me: UserPrincipal, @Body() body: MarkReadDto): Promise<MarkReadResponse> {
     return { updated: await this.notifications.markRead(me.userId, body.ids ?? 'all') };
   }
 
@@ -158,7 +182,8 @@ export class OpsController {
 
   @Get('reconciliation')
   @ApiOperation({ summary: 'Run the reconciliation checks' })
-  reconciliation(@CurrentTenant() tenant: Tenant) {
+  @ApiOkResponse({ type: ReconReportResponse })
+  reconciliation(@CurrentTenant() tenant: Tenant): Promise<ReconReportResponse> {
     return this.recon.run(tenant.id);
   }
 

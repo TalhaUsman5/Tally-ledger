@@ -1,0 +1,3 @@
+# Generated from the API; LF everywhere so the CI freshness diff matches on any OS.
+openapi.json text eol=lf
+*.gen.ts text eol=lf

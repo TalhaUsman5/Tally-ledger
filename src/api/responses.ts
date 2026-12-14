@@ -1,0 +1,195 @@
+/**
+ * Response shapes, documented for OpenAPI.
+ *
+ * Controllers declare these as their return types, so `tsc` checks what the
+ * services really return against them; `npm run api:types` turns the OpenAPI
+ * document into the TypeScript types the web and mobile apps compile against.
+ * A breaking change to a response therefore fails a build, not a user.
+ *
+ * Money is always an integer string in minor units (kobo, cents).
+ */
+import { ApiProperty } from '@nestjs/swagger';
+
+const MONEY = { type: String, example: '1250000', description: 'Integer amount in minor units' } as const;
+const ISO = { type: String, format: 'date-time' } as const;
+const NULLABLE_ISO = { ...ISO, nullable: true, type: String } as const;
+const UUID = { type: String, format: 'uuid' } as const;
+
+export const WITHDRAWAL_STATUSES = ['funds_held', 'transfer_pending', 'unknown', 'completed', 'failed', 'reversed'] as const;
+export const ORDER_STATUSES = ['awaiting_payment', 'paid', 'settled'] as const;
+
+// ---- auth --------------------------------------------------------------------------
+
+export class TokenPairResponse {
+  @ApiProperty() accessToken!: string;
+  @ApiProperty(ISO) accessTokenExpiresAt!: string;
+  @ApiProperty() refreshToken!: string;
+  @ApiProperty(ISO) refreshTokenExpiresAt!: string;
+  @ApiProperty({ enum: ['Bearer'] }) tokenType!: 'Bearer';
+}
+
+export class GoogleSignInResponse extends TokenPairResponse {
+  @ApiProperty({ description: 'True when this sign-in opened a new sandbox store' }) sandboxCreated!: boolean;
+}
+
+// ---- vendor (me) -------------------------------------------------------------------
+
+export class VendorProfileResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty({ type: String, nullable: true }) paystackRecipientCode!: string | null;
+  @ApiProperty(ISO) createdAt!: string;
+  @ApiProperty() payoutHoldSeconds!: number;
+  @ApiProperty({ description: 'Marketplace commission in basis points' }) commissionBps!: number;
+  @ApiProperty({ description: 'A self-serve demo store (Google sign-in) with sample history' }) sandbox!: boolean;
+  @ApiProperty({ enum: ['vendor', 'ops', 'admin'] }) role!: 'vendor' | 'ops' | 'admin';
+  @ApiProperty(UUID) userId!: string;
+  @ApiProperty({ description: 'The marketplace (tenant) name' }) marketplace!: string;
+}
+
+export class BalanceResponse {
+  @ApiProperty({ example: 'NGN' }) currency!: string;
+  @ApiProperty(MONEY) available!: string;
+  @ApiProperty(MONEY) pending!: string;
+  @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Ledger account ids by bucket' })
+  accounts!: Record<string, string>;
+}
+
+export class BalancesResponse {
+  @ApiProperty({ ...UUID, type: String, nullable: true }) vendorId!: string | null;
+  @ApiProperty({ type: [BalanceResponse] }) balances!: BalanceResponse[];
+}
+
+export class ActivityItemResponse {
+  @ApiProperty(UUID) journalId!: string;
+  @ApiProperty({ example: 'payout_released', description: 'Journal kind' }) kind!: string;
+  @ApiProperty(ISO) effectiveAt!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty({ ...MONEY, description: 'Signed change to available + pending' }) net!: string;
+  @ApiProperty({ ...MONEY, description: 'Signed' }) availableDelta!: string;
+  @ApiProperty({ ...MONEY, description: 'Signed' }) pendingDelta!: string;
+  @ApiProperty({ type: String, nullable: true }) orderId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) withdrawalId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) refundId!: string | null;
+  @ApiProperty({ type: String, nullable: true }) quoteId!: string | null;
+}
+
+export class ActivityPageResponse {
+  @ApiProperty({ type: [ActivityItemResponse] }) data!: ActivityItemResponse[];
+  @ApiProperty({ type: String, nullable: true, description: 'Pass as `cursor` for the next page' }) nextCursor!: string | null;
+}
+
+export class EarningsMonthResponse {
+  @ApiProperty({ example: '2026-11' }) month!: string;
+  @ApiProperty() orders!: number;
+  @ApiProperty(MONEY) gross!: string;
+  @ApiProperty(MONEY) commission!: string;
+  @ApiProperty(MONEY) refunds!: string;
+  @ApiProperty(MONEY) net!: string;
+}
+
+export class EarningsResponse {
+  @ApiProperty() currency!: string;
+  @ApiProperty({ type: [EarningsMonthResponse] }) months!: EarningsMonthResponse[];
+}
+
+export class PayoutHoldResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty(UUID) orderId!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty({ ...MONEY, description: 'Vendor share still due after refunds' }) amount!: string;
+  @ApiProperty(MONEY) settledAmount!: string;
+  @ApiProperty(MONEY) refundedTotal!: string;
+  @ApiProperty({ enum: ['pending', 'released'] }) status!: string;
+  @ApiProperty(ISO) settledAt!: string;
+  @ApiProperty(ISO) releaseAt!: string;
+  @ApiProperty(NULLABLE_ISO) releasedAt!: string | null;
+  @ApiProperty({ description: 'A refund is in flight, so release waits for it' }) blockedByRefund!: boolean;
+}
+
+export class PayoutsResponse {
+  @ApiProperty({ type: [PayoutHoldResponse] }) data!: PayoutHoldResponse[];
+}
+
+export class WithdrawalResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty(UUID) vendorId!: string;
+  @ApiProperty({ enum: WITHDRAWAL_STATUSES }) status!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty(MONEY) amount!: string;
+  @ApiProperty({ type: String, nullable: true }) providerTransferCode!: string | null;
+  @ApiProperty({ type: String, nullable: true }) failureReason!: string | null;
+  @ApiProperty(ISO) createdAt!: string;
+}
+
+export class WithdrawalListItemResponse extends WithdrawalResponse {
+  @ApiProperty(ISO) updatedAt!: string;
+}
+
+export class WithdrawalListResponse {
+  @ApiProperty({ type: [WithdrawalListItemResponse] }) data!: WithdrawalListItemResponse[];
+}
+
+export class FxQuoteResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty(UUID) vendorId!: string;
+  @ApiProperty() fromCurrency!: string;
+  @ApiProperty() toCurrency!: string;
+  @ApiProperty(MONEY) fromAmount!: string;
+  @ApiProperty(MONEY) toAmount!: string;
+  @ApiProperty({ example: '0.00063870', description: 'Decimal string, spread included' }) rate!: string;
+  @ApiProperty(ISO) expiresAt!: string;
+  @ApiProperty(NULLABLE_ISO) usedAt!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Set once converted' }) journalId!: string | null;
+}
+
+export class NotificationResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty({ example: 'payout_released' }) kind!: string;
+  @ApiProperty() title!: string;
+  @ApiProperty() body!: string;
+  @ApiProperty({ type: 'object', additionalProperties: true, description: 'Deep-link data, e.g. { screen, id }' }) data!: unknown;
+  @ApiProperty() read!: boolean;
+  @ApiProperty(ISO) createdAt!: string;
+}
+
+export class NotificationsPageResponse {
+  @ApiProperty() unread!: number;
+  @ApiProperty({ type: [NotificationResponse] }) data!: NotificationResponse[];
+}
+
+export class MarkReadResponse {
+  @ApiProperty() updated!: number;
+}
+
+// ---- marketplace -------------------------------------------------------------------
+
+export class OrderResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty(UUID) vendorId!: string;
+  @ApiProperty({ enum: ORDER_STATUSES }) status!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty(MONEY) amount!: string;
+  @ApiProperty(MONEY) refundedAmount!: string;
+  @ApiProperty() commissionBps!: number;
+  @ApiProperty() paystackReference!: string;
+  @ApiProperty({ type: String, nullable: true }) authorizationUrl!: string | null;
+  @ApiProperty({ ...MONEY, type: String, nullable: true }) paystackFee!: string | null;
+  @ApiProperty(NULLABLE_ISO) paidAt!: string | null;
+  @ApiProperty(NULLABLE_ISO) settledAt!: string | null;
+  @ApiProperty(ISO) createdAt!: string;
+}
+
+export class ReconCheckResponse {
+  @ApiProperty({ example: 'trial_balance' }) name!: string;
+  @ApiProperty() description!: string;
+  @ApiProperty() ok!: boolean;
+  @ApiProperty({ type: 'array', items: {}, description: 'Rows that break the check (empty when ok)' }) breaks!: unknown[];
+}
+
+export class ReconReportResponse {
+  @ApiProperty() ok!: boolean;
+  @ApiProperty(ISO) checkedAt!: string;
+  @ApiProperty({ type: [ReconCheckResponse] }) checks!: ReconCheckResponse[];
+  @ApiProperty({ type: 'array', items: {}, description: 'Open reconciliation exceptions' }) openExceptions!: unknown[];
+}

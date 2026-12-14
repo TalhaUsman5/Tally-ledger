@@ -2,16 +2,13 @@
  * Session cookies, shared by the proxy (token refresh) and server actions
  * (sign-in, sign-out). No Next request APIs in here, so both can use it.
  */
+import type { components } from './api-schema.gen';
+
 export const ACCESS_COOKIE = 'tally_at';
 export const REFRESH_COOKIE = 'tally_rt';
 
-/** As returned by POST /v1/auth/login and /v1/auth/refresh. */
-export interface TokenPair {
-  accessToken: string;
-  accessTokenExpiresAt: string;
-  refreshToken: string;
-  refreshTokenExpiresAt: string;
-}
+/** As returned by POST /v1/auth/login and /v1/auth/refresh (generated from the API's OpenAPI document). */
+export type TokenPair = components['schemas']['TokenPairResponse'];
 
 interface CookieWriter {
   set(name: string, value: string, options: Record<string, unknown>): unknown;

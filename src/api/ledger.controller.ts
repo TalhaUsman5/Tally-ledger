@@ -1,5 +1,6 @@
 import { Body, Controller, DefaultValuePipe, Get, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ReconReportResponse } from './responses.js';
 import { Errors } from '../common/errors.js';
 import { CurrentTenant, Idempotent, IdempotencyKey, type Tenant } from '../common/http.js';
 import { Database } from '../db/database.js';
@@ -123,7 +124,8 @@ export class LedgerController {
   @Get('reconciliation')
   @ApiTags('reconciliation')
   @ApiOperation({ summary: 'Run the internal reconciliation checks for this tenant' })
-  async reconcile(@CurrentTenant() tenant: Tenant) {
+  @ApiOkResponse({ type: ReconReportResponse })
+  async reconcile(@CurrentTenant() tenant: Tenant): Promise<ReconReportResponse> {
     return this.recon.run(tenant.id);
   }
 }

@@ -3,7 +3,7 @@
 import { cookies, headers } from 'next/headers';
 import { refresh } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { anonymous, ApiError, request, asMarketplace, asVendor, me, type Quote, type Withdrawal } from '@/lib/api';
+import { anonymous, ApiError, request, asMarketplace, asVendor, me, type NewWithdrawal, type Order, type Quote } from '@/lib/api';
 import { DEMO_ACCOUNTS } from '@/lib/demo';
 import { parseMajorInput } from '@/lib/money';
 import { accessToken, devToolsEnabled } from '@/lib/session';
@@ -87,14 +87,14 @@ export async function signOut() {
 // is rendered, so a double-click or a retried submission is the *same*
 // request to the API and can't pay out twice.
 
-export async function withdraw(_: ActionState<Withdrawal>, formData: FormData): Promise<ActionState<Withdrawal>> {
+export async function withdraw(_: ActionState<NewWithdrawal>, formData: FormData): Promise<ActionState<NewWithdrawal>> {
   const currency = String(formData.get('currency'));
   const key = String(formData.get('idempotencyKey'));
   const amount = parseMajorInput(String(formData.get('amount') ?? ''), currency);
   if (!CURRENCIES.has(currency) || !KEY.test(key)) return { status: 'error', message: 'Invalid request.' };
   if (!amount) return { status: 'error', message: 'Enter an amount greater than zero.' };
   try {
-    const w = await asVendor.post<Withdrawal>(`/v1/me/withdrawals`, { currency, amount }, key);
+    const w = await asVendor.post<NewWithdrawal>(`/v1/me/withdrawals`, { currency, amount }, key);
     refresh();
     const message =
       w.status === 'failed'
@@ -149,7 +149,7 @@ export async function simulateSale(): Promise<ActionState> {
   try {
     const vendorId = (await me.profile()).id;
     const amount = String(PRICES[Math.floor(Math.random() * PRICES.length)]);
-    const order = await asMarketplace.post<{ id: string; paystackReference: string }>(
+    const order = await asMarketplace.post<Order>(
       '/v1/orders',
       { vendorId, currency: 'NGN', amount, buyerEmail: 'demo.buyer@example.com' },
       crypto.randomUUID(),

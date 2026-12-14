@@ -1,0 +1,2912 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "HealthController_live[0]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Health"
+        ]
+      }
+    },
+    "/health/live": {
+      "get": {
+        "operationId": "HealthController_live[1]",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Health"
+        ]
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "HealthController_ready",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Health"
+        ]
+      }
+    },
+    "/v1/auth/login": {
+      "post": {
+        "operationId": "AuthController_login",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Sign in with email and password; returns a 15-minute access token and a rotating refresh token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/google": {
+      "post": {
+        "operationId": "AuthController_google",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleSignInDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleSignInResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Sign in with Google (OIDC authorization code + PKCE). Links an invited user by verified email, or opens a sandbox store where the marketplace allows it.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/refresh": {
+      "post": {
+        "operationId": "AuthController_refresh",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Exchange a refresh token for a new pair. Each refresh token works once.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "operationId": "AuthController_logout",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LogoutDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "summary": "End this sign-in and stop pushes to this device",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/users": {
+      "post": {
+        "operationId": "UsersController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a user: a vendor’s login (role vendor) or staff (ops, admin)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "operationId": "MeController_profile",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorProfileResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The signed-in vendor",
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/balances": {
+      "get": {
+        "operationId": "MeController_balances",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalancesResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/activity": {
+      "get": {
+        "operationId": "MeController_activity",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "in",
+                "out"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPageResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/earnings": {
+      "get": {
+        "operationId": "MeController_earnings",
+        "parameters": [
+          {
+            "name": "months",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EarningsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/payouts": {
+      "get": {
+        "operationId": "MeController_payouts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/withdrawals": {
+      "get": {
+        "operationId": "MeController_listWithdrawals",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me (vendor app)"
+        ]
+      },
+      "post": {
+        "operationId": "MeController_withdraw",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per logical operation (a UUID). Retrying with the same key never repeats the effect.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWithdrawalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdraw available balance to the vendor’s bank. Rate limited to 10 an hour.",
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/fx-quotes": {
+      "post": {
+        "operationId": "MeController_quote",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FxQuoteResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/fx-conversions": {
+      "post": {
+        "operationId": "MeController_convert",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per logical operation (a UUID). Retrying with the same key never repeats the effect.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConvertDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FxQuoteResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/notifications": {
+      "get": {
+        "operationId": "MeController_listNotifications",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "before",
+            "required": false,
+            "in": "query",
+            "description": "ISO timestamp cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsPageResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/notifications/read": {
+      "post": {
+        "operationId": "MeController_markRead",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkReadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarkReadResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/devices": {
+      "post": {
+        "operationId": "MeController_registerDevice",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDeviceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register this device’s Expo push token",
+        "tags": [
+          "me (vendor app)"
+        ]
+      },
+      "delete": {
+        "operationId": "MeController_unregisterDevice",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDeviceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/ops/reconciliation": {
+      "get": {
+        "operationId": "OpsController_reconciliation",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconReportResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run the reconciliation checks",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/vendors": {
+      "get": {
+        "operationId": "OpsController_vendors",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/withdrawals/attention": {
+      "get": {
+        "operationId": "OpsController_attention",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Withdrawals whose outcome is unknown or that have been in flight for over an hour",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/vendors": {
+      "get": {
+        "operationId": "VendorsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List vendors",
+        "tags": [
+          "vendors"
+        ]
+      },
+      "post": {
+        "operationId": "VendorsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVendorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}": {
+      "get": {
+        "operationId": "VendorsController_get",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/activity": {
+      "get": {
+        "operationId": "VendorsController_activity",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "in",
+                "out"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Wallet activity: one row per journal and currency, newest first",
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/earnings": {
+      "get": {
+        "operationId": "VendorsController_earnings",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "months",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Monthly sales, commission, refunds and net earnings",
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/payouts": {
+      "get": {
+        "operationId": "VendorsController_payouts",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Earnings in the refund window and recent releases",
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/withdrawals": {
+      "get": {
+        "operationId": "VendorsController_listWithdrawals",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendors"
+        ]
+      },
+      "post": {
+        "operationId": "VendorsController_withdraw",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per logical operation (a UUID). Retrying with the same key never repeats the effect.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWithdrawalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pay out available balance to the vendor bank account via a Paystack transfer",
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/orders": {
+      "get": {
+        "operationId": "VendorsController_listOrders",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/balances": {
+      "get": {
+        "operationId": "VendorsController_balances",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Available and pending (in refund window) balance per currency",
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/fx-quotes": {
+      "post": {
+        "operationId": "VendorsController_quote",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateQuoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lock an exchange rate for a short time",
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/fx-conversions": {
+      "post": {
+        "operationId": "VendorsController_convert",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per logical operation (a UUID). Retrying with the same key never repeats the effect.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConvertDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Execute a quote: convert between two of the vendor’s currency wallets",
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/orders": {
+      "post": {
+        "operationId": "OrdersController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per logical operation (a UUID). Retrying with the same key never repeats the effect.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create an order and a Paystack checkout; paid funds are held in escrow",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/v1/orders/{orderId}": {
+      "get": {
+        "operationId": "OrdersController_get",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/v1/orders/{orderId}/fulfil": {
+      "post": {
+        "operationId": "OrdersController_fulfil",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per logical operation (a UUID). Retrying with the same key never repeats the effect.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Release escrow: vendor share to pending (refund window), commission to revenue",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/v1/orders/{orderId}/refunds": {
+      "post": {
+        "operationId": "OrdersController_refund",
+        "parameters": [
+          {
+            "name": "orderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per logical operation (a UUID). Retrying with the same key never repeats the effect.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRefundDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Full or partial refund, from escrow or clawed back during the refund window",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/v1/refunds/{refundId}": {
+      "get": {
+        "operationId": "OrdersController_getRefund",
+        "parameters": [
+          {
+            "name": "refundId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/v1/withdrawals/{withdrawalId}": {
+      "get": {
+        "operationId": "OrdersController_getWithdrawal",
+        "parameters": [
+          {
+            "name": "withdrawalId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/v1/accounts": {
+      "post": {
+        "operationId": "LedgerController_createAccount",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAccountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create (or fetch) an external account, for direct use of the ledger API",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/v1/accounts/{accountId}": {
+      "get": {
+        "operationId": "LedgerController_getAccount",
+        "parameters": [
+          {
+            "name": "accountId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/v1/accounts/{accountId}/postings": {
+      "get": {
+        "operationId": "LedgerController_statement",
+        "parameters": [
+          {
+            "name": "accountId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "before",
+            "required": false,
+            "in": "query",
+            "description": "Posting id cursor from the previous page",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Account statement, newest first (keyset pagination)",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/v1/journals": {
+      "post": {
+        "operationId": "LedgerController_postJournal",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per logical operation (a UUID). Retrying with the same key never repeats the effect.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostJournalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Post a balanced journal between \"ext:\" accounts",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/v1/journals/{journalId}": {
+      "get": {
+        "operationId": "LedgerController_getJournal",
+        "parameters": [
+          {
+            "name": "journalId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/v1/reconciliation": {
+      "get": {
+        "operationId": "LedgerController_reconcile",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconReportResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run the internal reconciliation checks for this tenant",
+        "tags": [
+          "ledger",
+          "reconciliation"
+        ]
+      }
+    },
+    "/dev/paystack/charges/{reference}/succeed": {
+      "post": {
+        "operationId": "DevController_chargeSucceeded",
+        "parameters": [
+          {
+            "name": "reference",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "deliveries": {
+                    "type": "integer",
+                    "default": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Simulate the buyer paying, then deliver charge.success",
+        "tags": [
+          "dev (fake Paystack only)"
+        ]
+      }
+    },
+    "/dev/paystack/transfers/{reference}/{status}": {
+      "post": {
+        "operationId": "DevController_transfer",
+        "parameters": [
+          {
+            "name": "reference",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Simulate a transfer outcome (success | failed | reversed), then deliver the webhook",
+        "tags": [
+          "dev (fake Paystack only)"
+        ]
+      }
+    },
+    "/dev/paystack/refunds/{refundId}/{status}": {
+      "post": {
+        "operationId": "DevController_refund",
+        "parameters": [
+          {
+            "name": "refundId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Simulate a refund outcome (processed | failed), then deliver the webhook",
+        "tags": [
+          "dev (fake Paystack only)"
+        ]
+      }
+    },
+    "/dev/jobs/run": {
+      "post": {
+        "operationId": "DevController_runJobs",
+        "parameters": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "now": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Run every background job once; \"now\" fast-forwards the payout clock",
+        "tags": [
+          "dev (fake Paystack only)"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Idempotent Ledger",
+    "description": "Multi-currency double-entry ledger for a marketplace: escrow, delayed vendor payouts, refunds, FX, Paystack. All amounts are integer strings in minor units. Every money-moving POST requires an Idempotency-Key.",
+    "version": "0.1.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http",
+        "description": "Tenant API key (marketplace backend) or a user access token (JWT)"
+      }
+    },
+    "schemas": {
+      "LoginDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "adire@tally.demo"
+          },
+          "password": {
+            "type": "string",
+            "example": "tally-demo-2026"
+          },
+          "device": {
+            "type": "string",
+            "example": "iPhone 15 · iOS 19",
+            "description": "Shown in a future \"active sessions\" list"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "TokenPairResponse": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "accessTokenExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "refreshTokenExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tokenType": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          }
+        },
+        "required": [
+          "accessToken",
+          "accessTokenExpiresAt",
+          "refreshToken",
+          "refreshTokenExpiresAt",
+          "tokenType"
+        ]
+      },
+      "GoogleSignInDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The one-time authorization code Google returned to the redirect URI"
+          },
+          "codeVerifier": {
+            "type": "string",
+            "description": "PKCE code verifier generated when the sign-in started"
+          },
+          "redirectUri": {
+            "type": "string",
+            "example": "https://tally-ledger-sepia.vercel.app/auth/google/callback"
+          },
+          "nonce": {
+            "type": "string",
+            "description": "Nonce sent in the authorization request; must match the ID token"
+          },
+          "device": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "codeVerifier",
+          "redirectUri",
+          "nonce"
+        ]
+      },
+      "GoogleSignInResponse": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "accessTokenExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "refreshTokenExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "tokenType": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ]
+          },
+          "sandboxCreated": {
+            "type": "boolean",
+            "description": "True when this sign-in opened a new sandbox store"
+          }
+        },
+        "required": [
+          "accessToken",
+          "accessTokenExpiresAt",
+          "refreshToken",
+          "refreshTokenExpiresAt",
+          "tokenType",
+          "sandboxCreated"
+        ]
+      },
+      "RefreshDto": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "refreshToken"
+        ]
+      },
+      "LogoutDto": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string"
+          },
+          "pushToken": {
+            "type": "string",
+            "description": "This device’s Expo push token, so it stops receiving pushes"
+          }
+        },
+        "required": [
+          "refreshToken"
+        ]
+      },
+      "CreateUserDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "owner@adire.ng"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 10
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "vendor",
+              "ops",
+              "admin"
+            ]
+          },
+          "vendorId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Required for role vendor"
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "role"
+        ]
+      },
+      "VendorProfileResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paystackRecipientCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payoutHoldSeconds": {
+            "type": "number"
+          },
+          "commissionBps": {
+            "type": "number",
+            "description": "Marketplace commission in basis points"
+          },
+          "sandbox": {
+            "type": "boolean",
+            "description": "A self-serve demo store (Google sign-in) with sample history"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "vendor",
+              "ops",
+              "admin"
+            ]
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "marketplace": {
+            "type": "string",
+            "description": "The marketplace (tenant) name"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "paystackRecipientCode",
+          "createdAt",
+          "payoutHoldSeconds",
+          "commissionBps",
+          "sandbox",
+          "role",
+          "userId",
+          "marketplace"
+        ]
+      },
+      "BalanceResponse": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "example": "NGN"
+          },
+          "available": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "pending": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "accounts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Ledger account ids by bucket"
+          }
+        },
+        "required": [
+          "currency",
+          "available",
+          "pending",
+          "accounts"
+        ]
+      },
+      "BalancesResponse": {
+        "type": "object",
+        "properties": {
+          "vendorId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceResponse"
+            }
+          }
+        },
+        "required": [
+          "vendorId",
+          "balances"
+        ]
+      },
+      "ActivityItemResponse": {
+        "type": "object",
+        "properties": {
+          "journalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "payout_released",
+            "description": "Journal kind"
+          },
+          "effectiveAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "net": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Signed change to available + pending"
+          },
+          "availableDelta": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Signed"
+          },
+          "pendingDelta": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Signed"
+          },
+          "orderId": {
+            "type": "string",
+            "nullable": true
+          },
+          "withdrawalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "refundId": {
+            "type": "string",
+            "nullable": true
+          },
+          "quoteId": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "journalId",
+          "kind",
+          "effectiveAt",
+          "currency",
+          "net",
+          "availableDelta",
+          "pendingDelta",
+          "orderId",
+          "withdrawalId",
+          "refundId",
+          "quoteId"
+        ]
+      },
+      "ActivityPageResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityItemResponse"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pass as `cursor` for the next page"
+          }
+        },
+        "required": [
+          "data",
+          "nextCursor"
+        ]
+      },
+      "EarningsMonthResponse": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "orders": {
+            "type": "number"
+          },
+          "gross": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "commission": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "refunds": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "net": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          }
+        },
+        "required": [
+          "month",
+          "orders",
+          "gross",
+          "commission",
+          "refunds",
+          "net"
+        ]
+      },
+      "EarningsResponse": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EarningsMonthResponse"
+            }
+          }
+        },
+        "required": [
+          "currency",
+          "months"
+        ]
+      },
+      "PayoutHoldResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Vendor share still due after refunds"
+          },
+          "settledAmount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "refundedTotal": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "released"
+            ]
+          },
+          "settledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "releaseAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "releasedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "blockedByRefund": {
+            "type": "boolean",
+            "description": "A refund is in flight, so release waits for it"
+          }
+        },
+        "required": [
+          "id",
+          "orderId",
+          "currency",
+          "amount",
+          "settledAmount",
+          "refundedTotal",
+          "status",
+          "settledAt",
+          "releaseAt",
+          "releasedAt",
+          "blockedByRefund"
+        ]
+      },
+      "PayoutsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutHoldResponse"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "WithdrawalListItemResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "funds_held",
+              "transfer_pending",
+              "unknown",
+              "completed",
+              "failed",
+              "reversed"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "providerTransferCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "status",
+          "currency",
+          "amount",
+          "providerTransferCode",
+          "failureReason",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "WithdrawalListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WithdrawalListItemResponse"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "CreateWithdrawalDto": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "NGN",
+              "GHS",
+              "KES",
+              "ZAR",
+              "USD"
+            ],
+            "example": "NGN"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1050000",
+            "description": "Positive integer in minor units (kobo, cents), as a string so it never passes through a float."
+          }
+        },
+        "required": [
+          "currency",
+          "amount"
+        ]
+      },
+      "WithdrawalResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "funds_held",
+              "transfer_pending",
+              "unknown",
+              "completed",
+              "failed",
+              "reversed"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "providerTransferCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "failureReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "status",
+          "currency",
+          "amount",
+          "providerTransferCode",
+          "failureReason",
+          "createdAt"
+        ]
+      },
+      "CreateQuoteDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "enum": [
+              "NGN",
+              "GHS",
+              "KES",
+              "ZAR",
+              "USD"
+            ],
+            "example": "NGN"
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "NGN",
+              "GHS",
+              "KES",
+              "ZAR",
+              "USD"
+            ],
+            "example": "USD"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1050000",
+            "description": "Positive integer in minor units (kobo, cents), as a string so it never passes through a float."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "amount"
+        ]
+      },
+      "FxQuoteResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fromCurrency": {
+            "type": "string"
+          },
+          "toCurrency": {
+            "type": "string"
+          },
+          "fromAmount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "toAmount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "rate": {
+            "type": "string",
+            "example": "0.00063870",
+            "description": "Decimal string, spread included"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "journalId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Set once converted"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "fromCurrency",
+          "toCurrency",
+          "fromAmount",
+          "toAmount",
+          "rate",
+          "expiresAt",
+          "usedAt",
+          "journalId"
+        ]
+      },
+      "ConvertDto": {
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "quoteId"
+        ]
+      },
+      "NotificationResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "payout_released"
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Deep-link data, e.g. { screen, id }"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "body",
+          "data",
+          "read",
+          "createdAt"
+        ]
+      },
+      "NotificationsPageResponse": {
+        "type": "object",
+        "properties": {
+          "unread": {
+            "type": "number"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationResponse"
+            }
+          }
+        },
+        "required": [
+          "unread",
+          "data"
+        ]
+      },
+      "MarkReadDto": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "description": "Omit to mark everything read",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "MarkReadResponse": {
+        "type": "object",
+        "properties": {
+          "updated": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "updated"
+        ]
+      },
+      "RegisterDeviceDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "example": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "ios",
+              "android",
+              "web"
+            ]
+          }
+        },
+        "required": [
+          "token",
+          "platform"
+        ]
+      },
+      "ReconCheckResponse": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "trial_balance"
+          },
+          "description": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "breaks": {
+            "type": "array",
+            "items": {},
+            "description": "Rows that break the check (empty when ok)"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "ok",
+          "breaks"
+        ]
+      },
+      "ReconReportResponse": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReconCheckResponse"
+            }
+          },
+          "openExceptions": {
+            "type": "array",
+            "items": {},
+            "description": "Open reconciliation exceptions"
+          }
+        },
+        "required": [
+          "ok",
+          "checkedAt",
+          "checks",
+          "openExceptions"
+        ]
+      },
+      "CreateVendorDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Ada Foods"
+          },
+          "paystackRecipientCode": {
+            "type": "string",
+            "example": "RCP_1a2b3c4d5e",
+            "description": "Paystack transfer recipient code"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "CreateOrderDto": {
+        "type": "object",
+        "properties": {
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "NGN",
+              "GHS",
+              "KES",
+              "ZAR",
+              "USD"
+            ],
+            "example": "NGN"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1050000",
+            "description": "Positive integer in minor units (kobo, cents), as a string so it never passes through a float."
+          },
+          "buyerEmail": {
+            "type": "string",
+            "example": "buyer@example.com"
+          }
+        },
+        "required": [
+          "vendorId",
+          "currency",
+          "amount",
+          "buyerEmail"
+        ]
+      },
+      "OrderResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "awaiting_payment",
+              "paid",
+              "settled"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "refundedAmount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "commissionBps": {
+            "type": "number"
+          },
+          "paystackReference": {
+            "type": "string"
+          },
+          "authorizationUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "paystackFee": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units",
+            "nullable": true
+          },
+          "paidAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "settledAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "vendorId",
+          "status",
+          "currency",
+          "amount",
+          "refundedAmount",
+          "commissionBps",
+          "paystackReference",
+          "authorizationUrl",
+          "paystackFee",
+          "paidAt",
+          "settledAt",
+          "createdAt"
+        ]
+      },
+      "CreateRefundDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string",
+            "example": "1050000",
+            "description": "Positive integer in minor units (kobo, cents), as a string so it never passes through a float."
+          }
+        },
+        "required": [
+          "amount"
+        ]
+      },
+      "CreateAccountDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "ext:cash:lagos",
+            "description": "Must start with \"ext:\"; other prefixes are reserved."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "asset",
+              "liability",
+              "equity",
+              "revenue",
+              "expense"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "NGN",
+              "GHS",
+              "KES",
+              "ZAR",
+              "USD"
+            ],
+            "example": "NGN"
+          },
+          "allowNegative": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "code",
+          "type",
+          "currency",
+          "allowNegative"
+        ]
+      },
+      "JournalLineDto": {
+        "type": "object",
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amount": {
+            "type": "string",
+            "example": "-50000",
+            "description": "Minor units. Positive = debit, negative = credit."
+          }
+        },
+        "required": [
+          "accountId",
+          "amount"
+        ]
+      },
+      "PostJournalDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "example": "manual_adjustment"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JournalLineDto"
+            }
+          },
+          "metadata": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "lines"
+        ]
+      }
+    }
+  }
+}

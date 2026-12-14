@@ -122,7 +122,12 @@ export function configureApp(app: INestApplication): void {
     app.enableCors({ origin: config.corsOrigins, allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'], exposedHeaders: ['Idempotent-Replayed', 'Retry-After'] });
   }
   if (trustProxy) (app.getHttpAdapter().getInstance() as { set(k: string, v: unknown): void }).set('trust proxy', trustProxy);
-  const doc = new DocumentBuilder()
+  SwaggerModule.setup('docs', app, () => openApiDocument(app));
+}
+
+/** The OpenAPI document served at /docs and written to openapi.json (npm run api:types). */
+export function openApiDocument(app: INestApplication) {
+  const config = new DocumentBuilder()
     .setTitle('Idempotent Ledger')
     .setDescription(
       'Multi-currency double-entry ledger for a marketplace: escrow, delayed vendor payouts, refunds, FX, Paystack. ' +
@@ -131,5 +136,5 @@ export function configureApp(app: INestApplication): void {
     .setVersion('0.1.0')
     .addBearerAuth({ type: 'http', scheme: 'bearer', description: 'Tenant API key (marketplace backend) or a user access token (JWT)' })
     .build();
-  SwaggerModule.setup('docs', app, () => SwaggerModule.createDocument(app, doc));
+  return SwaggerModule.createDocument(app, config);
 }

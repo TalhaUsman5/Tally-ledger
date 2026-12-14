@@ -1,8 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { type NextRequest, NextResponse } from 'next/server';
-import { ApiError, request as api } from '@/lib/api';
+import { ApiError, type GoogleSignInResponse, request as api } from '@/lib/api';
 import { GOOGLE_ERRORS, OAUTH_COOKIE, OAUTH_COOKIE_PATH, type OAuthAttempt } from '@/lib/google';
-import { type TokenPair, writeSession } from '@/lib/tokens';
+import { writeSession } from '@/lib/tokens';
 
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || request.headers.get('x-real-ip') || undefined;
-    const result = await api<TokenPair & { sandboxCreated: boolean }>(
+    const result = await api<GoogleSignInResponse>(
       { kind: 'none' },
       'POST',
       '/v1/auth/google',
