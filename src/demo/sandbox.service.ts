@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { GoogleIdentity } from '../auth/google.js';
 import { AppError } from '../common/errors.js';
 import { sha256 } from '../common/hash.js';
 import { type AppConfig, CONFIG } from '../config.js';
@@ -18,6 +17,13 @@ const SANDBOX_PLAN: Omit<VendorPlan, 'name' | 'recipient'> = {
   months: 2,
 };
 
+/** Who a sandbox store is for: just what naming and seeding need (an OIDC identity fits). */
+export interface SandboxOwner {
+  subject: string;
+  name: string | null;
+  givenName: string | null;
+}
+
 export const noStoreError = () =>
   new AppError(403, 'no_store', 'No store is linked to this Google account. Ask your marketplace for an invite.');
 
@@ -33,7 +39,7 @@ export class SandboxService {
   constructor(@Inject(CONFIG) private readonly config: AppConfig) {}
 
   /** Creates a sandbox store with sample history, inside the caller's transaction. */
-  async create(sql: Sql, owner: GoogleIdentity): Promise<{ tenantId: string; vendorId: string }> {
+  async create(sql: Sql, owner: SandboxOwner): Promise<{ tenantId: string; vendorId: string }> {
     if (this.config.paystackMode !== 'fake') throw noStoreError();
     // NO KEY UPDATE serialises sandbox creation (so the cap holds) without
     // blocking the tenant's other writes, whose foreign keys take KEY SHARE.

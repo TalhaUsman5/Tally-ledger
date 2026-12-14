@@ -38,8 +38,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint:arch # module boundaries (.dependency-cruiser.cjs)
       - run: npm run build
-      # 60 tests: concurrency, idempotency, crash recovery, webhooks, auth/RBAC.
+      # Concurrency, idempotency, crash recovery, webhooks, auth/RBAC, Google sign-in.
       - run: npm test
 
   web:
