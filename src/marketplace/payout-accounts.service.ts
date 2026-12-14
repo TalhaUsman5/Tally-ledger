@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AuditService } from '../audit/audit.service.js';
 import { AppError, Errors } from '../common/errors.js';
-import { Database, type Queryable } from '../db/database.js';
+import { Database, type Queryable, type Sql } from '../db/database.js';
 import { type Bank, PAYMENT_PROVIDER, type PaymentProvider, ProviderUnavailableError } from '../payments/provider.js';
 import { type PayoutAccountRow, maskAccountNumber } from './rows.js';
 import { VendorsService } from './vendors.service.js';
@@ -81,6 +81,12 @@ export class PayoutAccountsService {
     vendorId: string,
     input: { bankCode: string; accountNumber: string; confirmedName: string },
     actor: string,
+    /**
+     * Runs first inside the transaction that saves the account (the caller's
+     * step-up grant is spent here), so the change and its permission commit or
+     * roll back together.
+     */
+    authorize?: (sql: Sql) => Promise<void>,
   ): Promise<{ account: PayoutAccountRow; changed: boolean }> {
     await this.vendors.get(this.db.tenant(tenantId), tenantId, vendorId);
     const { bank, accountName } = await this.lookup(input);
@@ -96,6 +102,7 @@ export class PayoutAccountsService {
     );
 
     return this.db.tx(async (sql) => {
+      if (authorize) await authorize(sql);
       // Serialises changes to this vendor's account (NO KEY: new orders and
       // withdrawals referencing the vendor aren't blocked). A withdrawal holds
       // the active account FOR SHARE, so a change waits for it, and vice versa.

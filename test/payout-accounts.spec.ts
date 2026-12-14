@@ -51,12 +51,12 @@ describe('bank account checks', () => {
     expect((await withdraw(me).expect(422)).body.error.code).toBe('missing_payout_destination');
 
     t.fake.registerAccount('057', '2034567891', 'Adaeze Okafor');
-    const wrong = await me.put('/v1/me/payout-account', { bankCode: '057', accountNumber: '2034567891', accountName: 'Chidi Okafor' }).expect(409);
+    const wrong = await me.setPayoutAccount({ bankCode: '057', accountNumber: '2034567891', accountName: 'Chidi Okafor' }, 409);
     expect(wrong.body.error).toMatchObject({ code: 'account_name_mismatch', details: { accountName: 'Adaeze Okafor' } });
     expect((await me.get('/v1/me/payout-account').expect(200)).body.payoutAccount).toBeNull();
 
     // Case and spacing don't matter; the name does.
-    const saved = await me.put('/v1/me/payout-account', { bankCode: '057', accountNumber: '2034567891', accountName: ' ADAEZE okafor ' }).expect(200);
+    const saved = await me.setPayoutAccount({ bankCode: '057', accountNumber: '2034567891', accountName: ' ADAEZE okafor ' });
     expect(saved.body).toMatchObject({
       changed: true,
       payoutAccount: { source: 'verified', bankName: 'Zenith Bank', accountNumber: '••••7891', accountName: 'Adaeze Okafor', onHold: false },
@@ -79,10 +79,10 @@ describe('bank account checks', () => {
     const ops = await c.user(null, 'ops');
     t.fake.registerAccount('057', '2034567891', 'ADAEZE OKAFOR');
     t.fake.registerAccount('044', '0698765432', 'ADAEZE OKAFOR');
-    await me.put('/v1/me/payout-account', { bankCode: '057', accountNumber: '2034567891', accountName: 'ADAEZE OKAFOR' }).expect(200);
+    await me.setPayoutAccount({ bankCode: '057', accountNumber: '2034567891', accountName: 'ADAEZE OKAFOR' });
 
     const before = Date.now();
-    const changed = await me.put('/v1/me/payout-account', { bankCode: '044', accountNumber: '0698765432', accountName: 'ADAEZE OKAFOR' }).expect(200);
+    const changed = await me.setPayoutAccount({ bankCode: '044', accountNumber: '0698765432', accountName: 'ADAEZE OKAFOR' });
     expect(changed.body.payoutAccount).toMatchObject({ bankName: 'Access Bank', onHold: true });
     const unlocks = Date.parse(changed.body.payoutAccount.usableFrom);
     expect(unlocks - before).toBeGreaterThan(23.9 * 3600_000);
@@ -94,7 +94,7 @@ describe('bank account checks', () => {
     expect(await c.balances(vendorId)).toEqual(balance); // nothing was taken
 
     // Saving the same account again changes nothing and doesn't restart the hold.
-    const same = await me.put('/v1/me/payout-account', { bankCode: '044', accountNumber: '0698765432', accountName: 'ADAEZE OKAFOR' }).expect(200);
+    const same = await me.setPayoutAccount({ bankCode: '044', accountNumber: '0698765432', accountName: 'ADAEZE OKAFOR' });
     expect(same.body).toMatchObject({ changed: false, payoutAccount: { id: changed.body.payoutAccount.id, usableFrom: changed.body.payoutAccount.usableFrom } });
 
     await t.jobs.runAllOnce();
@@ -122,7 +122,7 @@ describe('bank account checks', () => {
     // The marketplace's API can set it too.
     await c.put(`/v1/vendors/${vendorId}/payout-account`, { bankCode: '033', accountNumber: '1122334455', accountName: 'Adaeze Fabrics Ltd' }).expect(200);
     t.fake.registerAccount('057', '2034567891', 'ADAEZE FABRICS LTD');
-    const changed = await me.put('/v1/me/payout-account', { bankCode: '057', accountNumber: '2034567891', accountName: 'Adaeze Fabrics Ltd' }).expect(200);
+    const changed = await me.setPayoutAccount({ bankCode: '057', accountNumber: '2034567891', accountName: 'Adaeze Fabrics Ltd' });
     expect(changed.body.payoutAccount.onHold).toBe(false);
     await withdraw(me).expect(201);
   });
@@ -132,8 +132,8 @@ describe('bank account checks', () => {
     const { vendorId, me } = await vendorWithFunds(c);
     t.fake.registerAccount('057', '2034567891', 'ADAEZE OKAFOR');
     t.fake.registerAccount('044', '0698765432', 'ADAEZE OKAFOR');
-    const first = await me.put('/v1/me/payout-account', { bankCode: '057', accountNumber: '2034567891', accountName: 'ADAEZE OKAFOR' }).expect(200);
-    const second = await me.put('/v1/me/payout-account', { bankCode: '044', accountNumber: '0698765432', accountName: 'ADAEZE OKAFOR' }).expect(200);
+    const first = await me.setPayoutAccount({ bankCode: '057', accountNumber: '2034567891', accountName: 'ADAEZE OKAFOR' });
+    const second = await me.setPayoutAccount({ bankCode: '044', accountNumber: '0698765432', accountName: 'ADAEZE OKAFOR' });
 
     const fail = async (sql: string, params: unknown[]) => {
       try {

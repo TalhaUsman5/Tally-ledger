@@ -229,7 +229,7 @@ export interface paths {
         get: operations["MeController_payoutAccount"];
         /**
          * Set my payout bank account
-         * @description Look the account up first (POST /v1/banks/resolve) and send back the name the bank gave. Replacing an account puts withdrawals on hold for the marketplace's bank-change hold (24 hours by default) and notifies every login of the vendor. Five changes a day.
+         * @description Look the account up first (POST /v1/banks/resolve) and send back the name the bank gave, with a step-up token for "payout_account" (POST /v1/security/step-up). Replacing an account puts withdrawals on hold for the marketplace's bank-change hold (24 hours by default) and notifies every login of the vendor. Five changes a day.
          */
         put: operations["MeController_setPayoutAccount"];
         post?: never;
@@ -349,6 +349,98 @@ export interface paths {
         /** Register this device’s Expo push token */
         post: operations["MeController_registerDevice"];
         delete: operations["MeController_unregisterDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Is an authenticator app set up, and how many recovery codes are left */
+        get: operations["SecurityController_state"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/security/authenticator": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start setting up an authenticator app
+         * @description Returns the secret as a QR-code URI and as text. Needs a sign-in from the last 10 minutes (403 recent_sign_in_required), so a session copied from someone else can’t add its own phone. Nothing is protected by it until it is confirmed.
+         */
+        post: operations["SecurityController_begin"];
+        /** Remove the authenticator app and its recovery codes (needs a code from it, purpose manage_security) */
+        delete: operations["SecurityController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/security/authenticator/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish set-up with a code from the app. Returns 10 recovery codes, shown only this once. */
+        post: operations["SecurityController_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/security/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace the recovery codes with 10 new ones (needs a code, purpose manage_security) */
+        post: operations["SecurityController_replaceRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/security/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prove it’s you again: exchange a fresh code for a 5-minute, single-use token for one purpose
+         * @description A 6-digit code from the app (each works once) or a recovery code. Five wrong codes per 15 minutes. 403 step_up_enrolment_required if no authenticator app is set up; 422 invalid_code.
+         */
+        post: operations["SecurityController_verify"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1553,6 +1645,70 @@ export interface components {
             /** @enum {string} */
             platform: "ios" | "android" | "web";
         };
+        AuthenticatorStateResponse: {
+            /** Format: date-time */
+            enrolledAt: string;
+        };
+        SecurityStateResponse: {
+            /** @description The authenticator app in use, if one is set up */
+            authenticator: components["schemas"]["AuthenticatorStateResponse"] | null;
+            /** @description Unused recovery codes */
+            recoveryCodesLeft: number;
+        };
+        AuthenticatorSetupResponse: {
+            /**
+             * @description For typing into the app by hand (base32)
+             * @example JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP
+             */
+            secret: string;
+            /**
+             * @description Show as a QR code, or open on the phone
+             * @example otpauth://totp/Tally:ada%40example.com?secret=…&issuer=Tally
+             */
+            otpauthUri: string;
+            /**
+             * Format: date-time
+             * @description Confirm with a code before this, or start again
+             */
+            expiresAt: string;
+        };
+        ConfirmAuthenticatorDto: {
+            /**
+             * @description The 6-digit code the app shows now
+             * @example 492039
+             */
+            code: string;
+        };
+        RecoveryCodesResponse: {
+            /**
+             * @description Shown once. Each works once, instead of a code from the app.
+             * @example [
+             *       "K7MQP-2WXRT"
+             *     ]
+             */
+            recoveryCodes: string[];
+            state: components["schemas"]["SecurityStateResponse"];
+        };
+        StepUpDto: {
+            /**
+             * @description What the token will allow; it works for nothing else
+             * @enum {string}
+             */
+            purpose: "payout_account" | "manage_security";
+            /**
+             * @description A 6-digit code from the authenticator app, or a recovery code (ABCDE-FGHJK)
+             * @example 492039
+             */
+            code: string;
+        };
+        StepUpResponse: {
+            /** @description Send as the X-Step-Up-Token header. Works once, for the purpose asked for. */
+            token: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** @enum {string} */
+            method: "totp" | "recovery_code";
+        };
         BankResponse: {
             /** @example 058 */
             code: string;
@@ -2164,7 +2320,10 @@ export interface operations {
     MeController_setPayoutAccount: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Required for signed-in people: a token from POST /v1/security/step-up with purpose "payout_account". Single use, 5 minutes. */
+                "X-Step-Up-Token"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -2384,6 +2543,134 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    SecurityController_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStateResponse"];
+                };
+            };
+        };
+    };
+    SecurityController_begin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthenticatorSetupResponse"];
+                };
+            };
+        };
+    };
+    SecurityController_remove: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for signed-in people: a token from POST /v1/security/step-up with purpose "manage_security". Single use, 5 minutes. */
+                "X-Step-Up-Token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStateResponse"];
+                };
+            };
+        };
+    };
+    SecurityController_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmAuthenticatorDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodesResponse"];
+                };
+            };
+        };
+    };
+    SecurityController_replaceRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for signed-in people: a token from POST /v1/security/step-up with purpose "manage_security". Single use, 5 minutes. */
+                "X-Step-Up-Token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodesResponse"];
+                };
+            };
+        };
+    };
+    SecurityController_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpResponse"];
+                };
             };
         };
     };

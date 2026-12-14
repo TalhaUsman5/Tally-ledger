@@ -2,9 +2,10 @@ import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@ne
 import { Reflector } from '@nestjs/core';
 import { AppError, Errors } from '../common/errors.js';
 import { sha256 } from '../common/hash.js';
-import { ACCESS, type AppRequest, IS_PUBLIC, type Principal, type Role, type Tenant } from '../common/http.js';
+import { ACCESS, type AppRequest, IS_PUBLIC, type Principal, type Role, STEP_UP, STEP_UP_HEADER, type StepUpPurpose, type Tenant } from '../common/http.js';
 import { Database } from '../db/database.js';
 import { AuthService } from './auth.service.js';
+import { StepUpService } from './step-up.service.js';
 
 interface TenantRow {
   id: string;
@@ -23,7 +24,8 @@ const toTenant = (row: TenantRow): Tenant => ({
 /**
  * Authenticates `Authorization: Bearer <credential>`:
  *  - a tenant API key (only its SHA-256 is stored): the marketplace backend;
- *  - a JWT access token: a vendor or staff member, checked against @Access.
+ *  - a JWT access token: a vendor or staff member, checked against @Access,
+ *    and, on @RequireStepUp routes, also needing a step-up token.
  * The user row is re-read on every request, so a disabled account or a
  * changed role applies immediately, not when the 15-minute token expires.
  */
@@ -33,6 +35,7 @@ export class AuthGuard implements CanActivate {
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(Database) private readonly db: Database,
     @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(StepUpService) private readonly stepUp: StepUpService,
   ) {}
 
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
@@ -49,6 +52,11 @@ export class AuthGuard implements CanActivate {
     if (!allowed.includes(who)) throw Errors.forbidden();
     req.principal = principal;
     req.tenant = principal.tenant;
+    // A person needs a fresh code for these, as well as a session.
+    const purpose = this.reflector.getAllAndOverride<StepUpPurpose | undefined>(STEP_UP, targets);
+    if (purpose && principal.kind === 'user') {
+      req.stepUpGrantId = await this.stepUp.check(principal, purpose, req.header(STEP_UP_HEADER) || undefined);
+    }
     return true;
   }
 
@@ -70,6 +78,6 @@ export class AuthGuard implements CanActivate {
       [claims.sub, claims.tid],
     );
     if (!row || row.disabled_at) throw Errors.unauthorized('Account is not active', 'invalid_token');
-    return { kind: 'user', tenant: toTenant(row), userId: claims.sub, role: row.role, vendorId: row.vendor_id };
+    return { kind: 'user', tenant: toTenant(row), userId: claims.sub, role: row.role, vendorId: row.vendor_id, authTime: claims.authTime };
   }
 }

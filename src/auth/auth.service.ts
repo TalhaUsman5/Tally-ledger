@@ -21,6 +21,8 @@ export interface AccessClaims {
   tid: string; // tenant id
   role: Role;
   vid: string | null; // vendor id, for role=vendor
+  /** OIDC's auth_time: when this sign-in was proved, unchanged by refreshes. Null in tokens from before it existed. */
+  authTime: Date | null;
 }
 
 export interface TokenPair {
@@ -254,18 +256,34 @@ export class AuthService {
         // exp is stamped by one instance and checked by another: allow for clock skew.
         clockTolerance: 30,
       });
-      const { sub, tid, role, vid } = payload as Partial<AccessClaims>;
+      const { sub, tid, role, vid, auth_time } = payload as Partial<Omit<AccessClaims, 'authTime'>> & { auth_time?: unknown };
       if (typeof sub !== 'string' || typeof tid !== 'string' || !ROLES.includes(role as Role)) throw new Error('bad claims');
-      return { sub, tid, role: role as Role, vid: typeof vid === 'string' ? vid : null };
+      return {
+        sub,
+        tid,
+        role: role as Role,
+        vid: typeof vid === 'string' ? vid : null,
+        authTime: typeof auth_time === 'number' ? new Date(auth_time * 1000) : null,
+      };
     } catch {
       throw Errors.unauthorized('Access token is invalid or expired', 'invalid_token');
     }
   }
 
   private async issue(sql: Sql, user: UserRow, familyId: string, device?: string): Promise<TokenPair> {
+    // A new sign-in starts its family now; a refresh keeps the family's original time.
+    const refreshToken = randomBytes(32).toString('base64url');
+    const { expires_at: refreshExp, authenticated_at: authAt } = await sql.one<{ expires_at: Date; authenticated_at: Date }>(
+      `INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at, device, authenticated_at)
+       VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5,
+               coalesce((SELECT min(authenticated_at) FROM refresh_tokens WHERE family_id = $2), now()))
+       RETURNING expires_at, authenticated_at`,
+      [user.id, familyId, sha256(refreshToken), this.config.refreshTokenTtlSeconds, device?.slice(0, 200) ?? null],
+    );
+
     const now = Math.floor(Date.now() / 1000);
     const accessExp = now + this.config.accessTokenTtlSeconds;
-    const claims: Omit<AccessClaims, 'sub'> = { tid: user.tenant_id, role: user.role, vid: user.vendor_id };
+    const claims = { tid: user.tenant_id, role: user.role, vid: user.vendor_id, auth_time: Math.floor(authAt.getTime() / 1000) };
     const accessToken = await new SignJWT(claims)
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
       .setSubject(user.id)
@@ -276,12 +294,6 @@ export class AuthService {
       .setJti(randomUUID())
       .sign(this.key);
 
-    const refreshToken = randomBytes(32).toString('base64url');
-    const { expires_at: refreshExp } = await sql.one<{ expires_at: Date }>(
-      `INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at, device)
-       VALUES ($1, $2, $3, now() + make_interval(secs => $4), $5) RETURNING expires_at`,
-      [user.id, familyId, sha256(refreshToken), this.config.refreshTokenTtlSeconds, device?.slice(0, 200) ?? null],
-    );
     return {
       accessToken,
       accessTokenExpiresAt: new Date(accessExp * 1000).toISOString(),

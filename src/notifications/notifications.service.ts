@@ -8,7 +8,7 @@ export interface OutboxRow {
   id: bigint;
   tenant_id: string;
   topic: string;
-  payload: { journalId?: string; kind?: string; vendorId?: string; payoutAccountId?: string };
+  payload: { journalId?: string; kind?: string; vendorId?: string; payoutAccountId?: string; userId?: string; change?: string };
 }
 
 interface Draft {
@@ -56,6 +56,7 @@ export class NotificationsService {
 
   /** Called by the outbox relay inside its transaction. Returns rows created. */
   async fromOutbox(sql: Sql, row: OutboxRow): Promise<number> {
+    if (row.topic === 'user.security_changed' && row.payload.userId) return this.securityNotice(sql, row);
     let drafts: Draft[] = [];
     if (row.topic === 'ledger.journal_posted' && row.payload.journalId) {
       drafts = await this.draft(sql, row.tenant_id, row.payload.journalId);
@@ -73,6 +74,36 @@ export class NotificationsService {
       );
     }
     return created;
+  }
+
+  /**
+   * To the one person whose sign-in security changed (staff included): if it
+   * wasn't them, this is the alarm.
+   */
+  private async securityNotice(sql: Sql, row: OutboxRow): Promise<number> {
+    const text: Record<string, { title: string; body: string }> = {
+      authenticator_added: {
+        title: 'Authenticator app set up',
+        body: 'Changes to your payout bank account now need a code from it. If this wasn’t you, contact your marketplace now.',
+      },
+      authenticator_removed: {
+        title: 'Authenticator app removed',
+        body: 'Your account no longer has an authenticator app. If this wasn’t you, contact your marketplace now.',
+      },
+      recovery_code_used: {
+        title: 'Recovery code used',
+        body: 'One of your recovery codes was just used instead of your authenticator app. If this wasn’t you, contact your marketplace now.',
+      },
+    };
+    const t = text[row.payload.change ?? ''];
+    if (!t) return 0;
+    return sql.exec(
+      `INSERT INTO notifications (tenant_id, user_id, outbox_id, kind, title, body, data)
+       SELECT $1, u.id, $2, 'security', $3, $4, $5 FROM users u
+       WHERE u.tenant_id = $1 AND u.id = $6 AND u.disabled_at IS NULL
+       ON CONFLICT (outbox_id, user_id) DO NOTHING`,
+      [row.tenant_id, row.id.toString(), t.title, t.body, { change: row.payload.change, screen: 'profile' }, row.payload.userId],
+    );
   }
 
   /**

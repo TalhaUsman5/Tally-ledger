@@ -39,3 +39,12 @@ export function relativeFuture(iso: string, now = new Date()): string {
   const days = Math.round(ms / 86_400_000);
   return `in ${days} day${days === 1 ? '' : 's'}`;
 }
+
+/** "5 minutes", "24 hours", "2 days": for hold lengths set in seconds. Null for none. */
+export function durationLabel(seconds: number): string | null {
+  if (seconds <= 0) return null;
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  if (seconds < 3600) return unit(Math.max(1, Math.round(seconds / 60)), 'minute');
+  if (seconds < 2 * 86_400) return unit(Math.round(seconds / 3600), 'hour');
+  return unit(Math.round(seconds / 86_400), 'day');
+}

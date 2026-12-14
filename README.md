@@ -106,7 +106,9 @@ All amounts are **integer strings in minor units** (`"2500000"` = ₦25,000.00).
 | Method | Path | |
 |---|---|---|
 | POST | `/v1/vendors` | Create a vendor (optionally with a Paystack recipient code) |
-| GET/PUT | `/v1/vendors/:id/payout-account`, `/v1/me/payout-account` | A vendor's payout bank account, checked with the bank; a change starts a 24-hour hold |
+| GET/PUT | `/v1/vendors/:id/payout-account`, `/v1/me/payout-account` | A vendor's payout bank account, checked with the bank; a change starts a 24-hour hold. People also need a step-up token (`X-Step-Up-Token`) |
+| GET/POST/DELETE | `/v1/security`, `/v1/security/authenticator`, `/v1/security/authenticator/confirm`, `/v1/security/recovery-codes` | Set up an authenticator app (TOTP) and recovery codes |
+| POST | `/v1/security/step-up` | Swap a fresh code for a 5-minute, single-use token for one action |
 | GET/POST | `/v1/banks`, `/v1/banks/resolve` | Banks, and who holds an account (shown before saving it) |
 | GET | `/v1/vendors/:id/balances` | Available and pending per currency |
 | POST | `/v1/orders` | Create order and Paystack checkout |
@@ -212,7 +214,7 @@ Create a Redis database in **eu-central-1** and copy its `rediss://default:…@�
 ### 3. Render (API)
 
 1. *New → Blueprint*, pick this repository. Render reads [`render.yaml`](render.yaml).
-2. Fill in the prompted values: `DATABASE_URL` (Neon pooled), `MIGRATION_DATABASE_URL` (Neon direct), `REDIS_URL` (Upstash). `JWT_SECRET` is generated for you. Paste only the URL itself: no variable name, and no quotes (`.env.local` wraps values in quotes; the API strips them, but older builds crash with `ENOTFOUND base`).
+2. Fill in the prompted values: `DATABASE_URL` (Neon pooled), `MIGRATION_DATABASE_URL` (Neon direct), `REDIS_URL` (Upstash). `JWT_SECRET` and `MFA_ENCRYPTION_KEY` are generated for you. Paste only the URL itself: no variable name, and no quotes (`.env.local` wraps values in quotes; the API strips them, but older builds crash with `ENOTFOUND base`).
 3. Deploy. The first boot creates the schema. Check `https://<service>.onrender.com/health/ready` shows `"postgres":true,"redis":true`.
 
 ### 4. Demo data (from your computer, once)

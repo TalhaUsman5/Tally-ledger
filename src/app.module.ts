@@ -6,6 +6,7 @@ import { AuthController, UsersController } from './api/auth.controller.js';
 import { BanksController } from './api/banks.controller.js';
 import { DevController } from './api/dev.controller.js';
 import { MeController, OpsController } from './api/me.controller.js';
+import { SecurityController } from './api/security.controller.js';
 import { LedgerController } from './api/ledger.controller.js';
 import { OrdersController, VendorsController } from './api/marketplace.controller.js';
 import { AllExceptionsFilter } from './common/errors.js';
@@ -13,6 +14,7 @@ import { AuthGuard } from './auth/auth.guard.js';
 import { Public } from './common/http.js';
 import { requestContext } from './common/request-context.js';
 import { AuthService } from './auth/auth.service.js';
+import { StepUpService } from './auth/step-up.service.js';
 import { GOOGLE_OIDC, GoogleOidc } from './auth/google.js';
 import { SandboxService } from './demo/sandbox.service.js';
 import { RateLimiter } from './auth/rate-limiter.js';
@@ -66,6 +68,7 @@ class HealthController {
     AuthController,
     UsersController,
     MeController,
+    SecurityController,
     BanksController,
     OpsController,
     VendorsController,
@@ -81,6 +84,7 @@ class HealthController {
     StatusHistoryService,
     BooksService,
     AuthService,
+    StepUpService,
     SandboxService,
     {
       provide: GOOGLE_OIDC,
@@ -106,7 +110,7 @@ export function configureApp(app: INestApplication): void {
   const config = app.get<AppConfig>(CONFIG);
   const trustProxy = config.trustProxy;
   if (config.corsOrigins.length) {
-    app.enableCors({ origin: config.corsOrigins, allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-Request-Id'], exposedHeaders: ['Idempotent-Replayed', 'Retry-After', 'X-Request-Id'] });
+    app.enableCors({ origin: config.corsOrigins, allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-Request-Id', 'X-Step-Up-Token'], exposedHeaders: ['Idempotent-Replayed', 'Retry-After', 'X-Request-Id'] });
   }
   if (trustProxy) (app.getHttpAdapter().getInstance() as { set(k: string, v: unknown): void }).set('trust proxy', trustProxy);
   SwaggerModule.setup('docs', app, () => openApiDocument(app));

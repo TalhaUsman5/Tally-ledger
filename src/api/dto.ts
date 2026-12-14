@@ -14,6 +14,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { MINOR_AMOUNT_PATTERN, SUPPORTED_CURRENCIES, type Currency } from '../common/money.js';
+import { STEP_UP_PURPOSES, type StepUpPurpose } from '../common/http.js';
 
 const AMOUNT_DOC = {
   type: String,
@@ -292,3 +293,20 @@ export class SetPayoutAccountDto extends ResolveAccountDto {
   accountName: string;
 }
 
+
+export class ConfirmAuthenticatorDto {
+  @ApiProperty({ example: '492039', description: 'The 6-digit code the app shows now' })
+  @Matches(/^[0-9]{6}$/, { message: 'code must be 6 digits' })
+  code: string;
+}
+
+export class StepUpDto {
+  @ApiProperty({ enum: STEP_UP_PURPOSES, description: 'What the token will allow; it works for nothing else' })
+  @IsIn(STEP_UP_PURPOSES)
+  purpose: StepUpPurpose;
+
+  @ApiProperty({ example: '492039', description: 'A 6-digit code from the authenticator app, or a recovery code (ABCDE-FGHJK)' })
+  @IsString()
+  @Length(6, 20)
+  code: string;
+}

@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule, configureApp } from '../src/app.module.js';
 import { GOOGLE_OIDC, type GoogleOidc } from '../src/auth/google.js';
+import { base32Decode, totp } from '../src/auth/totp.js';
 import { type Alerts, ALERTS } from '../src/common/alerts.js';
 import { type AppConfig, CONFIG, loadConfig } from '../src/config.js';
 import { Database } from '../src/db/database.js';
@@ -118,6 +119,9 @@ export const TEST_PASSWORD = 'correct horse battery staple';
 
 /** A signed-in person: calls the API with their access token. */
 export class UserClient {
+  /** The authenticator app's secret, once enrolAuthenticator() has run. */
+  authenticator?: Buffer;
+
   constructor(
     private readonly t: TestApp,
     readonly email: string,
@@ -128,13 +132,53 @@ export class UserClient {
     return request(this.t.app.getHttpServer()).get(path).set('Authorization', `Bearer ${this.tokens.accessToken}`);
   }
 
-  post(path: string, body: object = {}, idempotencyKey: string | null = randomUUID()) {
-    const req = request(this.t.app.getHttpServer()).post(path).set('Authorization', `Bearer ${this.tokens.accessToken}`);
+  post(path: string, body: object = {}, idempotencyKey: string | null = randomUUID(), headers: Record<string, string> = {}) {
+    const req = request(this.t.app.getHttpServer()).post(path).set('Authorization', `Bearer ${this.tokens.accessToken}`).set(headers);
     if (idempotencyKey) req.set('Idempotency-Key', idempotencyKey);
     return req.send(body);
   }
 
-  put(path: string, body: object = {}) {
-    return request(this.t.app.getHttpServer()).put(path).set('Authorization', `Bearer ${this.tokens.accessToken}`).send(body);
+  put(path: string, body: object = {}, headers: Record<string, string> = {}) {
+    return request(this.t.app.getHttpServer()).put(path).set('Authorization', `Bearer ${this.tokens.accessToken}`).set(headers).send(body);
+  }
+
+  delete(path: string, headers: Record<string, string> = {}) {
+    return request(this.t.app.getHttpServer()).delete(path).set('Authorization', `Bearer ${this.tokens.accessToken}`).set(headers);
+  }
+
+  /** Sets up an authenticator app, as a person would with their phone. */
+  async enrolAuthenticator(): Promise<{ secret: Buffer; recoveryCodes: string[] }> {
+    const setup = await this.post('/v1/security/authenticator', {}, null).expect(201);
+    const secret = base32Decode(setup.body.secret);
+    const done = await this.post('/v1/security/authenticator/confirm', { code: totp(secret) }, null).expect(200);
+    this.authenticator = secret;
+    return { secret, recoveryCodes: done.body.recoveryCodes };
+  }
+
+  /**
+   * The code the app shows now. Each code works once, and tests ask for several
+   * within one 30-second step, so the record of the last one used is cleared first.
+   */
+  async freshCode(): Promise<string> {
+    if (!this.authenticator) throw new Error('enrolAuthenticator() first');
+    await this.t.db.sql.exec(
+      `UPDATE user_authenticators SET last_used_step = NULL
+       WHERE user_id = (SELECT id FROM users WHERE email = $1) AND removed_at IS NULL`,
+      [this.email],
+    );
+    return totp(this.authenticator);
+  }
+
+  /** A step-up token for one purpose (setting up the authenticator first if needed). */
+  async stepUp(purpose: 'payout_account' | 'manage_security' = 'payout_account'): Promise<string> {
+    if (!this.authenticator) await this.enrolAuthenticator();
+    const res = await this.post('/v1/security/step-up', { purpose, code: await this.freshCode() }, null).expect(200);
+    return res.body.token;
+  }
+
+  /** PUT /v1/me/payout-account with a fresh step-up token, expecting `status`. */
+  async setPayoutAccount(body: { bankCode: string; accountNumber: string; accountName: string }, status = 200) {
+    const token = await this.stepUp();
+    return this.put('/v1/me/payout-account', body, { 'X-Step-Up-Token': token }).expect(status);
   }
 }

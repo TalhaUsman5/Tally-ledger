@@ -338,3 +338,32 @@ export class BalanceAsOfResponse {
   @ApiProperty({ type: String, nullable: true, description: 'The closing snapshot the figure starts from, if any' }) fromSnapshot!: string | null;
 }
 
+
+export class AuthenticatorStateResponse {
+  @ApiProperty(ISO) enrolledAt!: string;
+}
+
+export class SecurityStateResponse {
+  @ApiProperty({ type: AuthenticatorStateResponse, nullable: true, description: 'The authenticator app in use, if one is set up' })
+  authenticator!: AuthenticatorStateResponse | null;
+  @ApiProperty({ description: 'Unused recovery codes' }) recoveryCodesLeft!: number;
+}
+
+export class AuthenticatorSetupResponse {
+  @ApiProperty({ example: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', description: 'For typing into the app by hand (base32)' }) secret!: string;
+  @ApiProperty({ example: 'otpauth://totp/Tally:ada%40example.com?secret=…&issuer=Tally', description: 'Show as a QR code, or open on the phone' })
+  otpauthUri!: string;
+  @ApiProperty({ ...ISO, description: 'Confirm with a code before this, or start again' }) expiresAt!: string;
+}
+
+export class RecoveryCodesResponse {
+  @ApiProperty({ type: [String], example: ['K7MQP-2WXRT'], description: 'Shown once. Each works once, instead of a code from the app.' })
+  recoveryCodes!: string[];
+  @ApiProperty({ type: SecurityStateResponse }) state!: SecurityStateResponse;
+}
+
+export class StepUpResponse {
+  @ApiProperty({ description: 'Send as the X-Step-Up-Token header. Works once, for the purpose asked for.' }) token!: string;
+  @ApiProperty(ISO) expiresAt!: string;
+  @ApiProperty({ enum: ['totp', 'recovery_code'] }) method!: 'totp' | 'recovery_code';
+}

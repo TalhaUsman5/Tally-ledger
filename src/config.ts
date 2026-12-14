@@ -34,6 +34,12 @@ export interface AppConfig {
   reconIntervalMinutes: number;
   /** Where alerts are posted (Slack-style incoming webhook); unset, they are only logged. */
   alertWebhookUrl: string | undefined;
+  /**
+   * A secret (32+ characters) that the key sealing authenticator secrets at rest
+   * is derived from. Unset, JWT_SECRET is used instead, which ties the two
+   * together: rotating JWT_SECRET would then break every authenticator app.
+   */
+  mfaEncryptionKey: string | undefined;
 }
 
 /** Dev-only signing secret. Production refuses to start without JWT_SECRET. */
@@ -117,7 +123,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     logLevel: env.LOG_LEVEL === 'debug' ? 'debug' : 'info',
     reconIntervalMinutes: Number(env.RECON_INTERVAL_MINUTES ?? 360),
     alertWebhookUrl: connectionUrl('ALERT_WEBHOOK_URL', env.ALERT_WEBHOOK_URL, ['https', 'http']),
+    mfaEncryptionKey: mfaKey(env.MFA_ENCRYPTION_KEY),
   };
+}
+
+function mfaKey(raw: string | undefined): string | undefined {
+  const value = raw?.trim();
+  if (!value) return undefined;
+  if (value.length < 32) throw new Error('MFA_ENCRYPTION_KEY must be at least 32 characters (openssl rand -hex 32)');
+  return value;
 }
 
 function trustProxySetting(raw: string | undefined): number | string | undefined {

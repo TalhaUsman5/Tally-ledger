@@ -1,4 +1,4 @@
-import { Bell, ChevronRight, CircleHelp, Landmark, LogOut, Percent, ShieldCheck, Timer } from 'lucide-react';
+import { Bell, ChevronRight, CircleHelp, KeyRound, Landmark, LogOut, Percent, ShieldCheck, Timer } from 'lucide-react';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { signOut } from '@/app/actions';
@@ -22,12 +22,13 @@ export default function ProfilePage() {
 }
 
 async function Profile() {
-  const [vendor, recon] = await Promise.all([me.profile(), platform.recon()]);
+  const [vendor, recon, security] = await Promise.all([me.profile(), platform.recon(), me.security()]);
   const passed = recon.checks.filter((c) => c.ok).length;
   const days = Math.round(vendor.payoutHoldSeconds / 86_400);
 
   const rows = [
     { icon: Landmark, label: 'Payout account', value: payoutAccountLabel(vendor.payoutAccount), href: '/payout-account' },
+    { icon: KeyRound, label: 'Sign-in security', value: security.authenticator ? 'Authenticator app on' : 'Not set up', href: '/security' },
     { icon: Percent, label: 'Marketplace commission', value: `${vendor.commissionBps / 100}%` },
     { icon: Timer, label: 'Refund window', value: `${days} days` },
     { icon: Bell, label: 'Notifications', value: 'Email' },

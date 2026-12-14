@@ -488,6 +488,56 @@ money to a stranger, and whoever takes over a vendor's login can redirect the ne
   vendor through the API) are kept as `legacy` accounts and work as before. Verified accounts
   are naira (NUBAN) only, as Paystack's resolution is.
 
-Next: changing the account will also require a second check of who's asking (step-up
-authentication), so a stolen session alone isn't enough.
+Changing the account also needs a fresh code from the person's authenticator app (§25).
+
+## 25. Step-up authentication: a fresh code before money changes direction
+
+[`migrations/011_step_up.sql`](../migrations/011_step_up.sql),
+[`src/auth/step-up.service.ts`](../src/auth/step-up.service.ts),
+[`src/auth/totp.ts`](../src/auth/totp.ts).
+
+A session proves someone signed in once; it doesn't prove they're still the one asking.
+Sessions leak: a refresh token copied off a phone, a laptop left unlocked. So the actions that
+change where money goes ask for a second, fresh proof.
+
+- **What counts as proof.** A 6-digit code from an authenticator app (TOTP, RFC 6238: HMAC-SHA1,
+  30-second steps, one step of clock drift either way), or one of 10 single-use recovery codes.
+  TOTP is implemented here in ~40 lines and checked against the RFC's test vectors, rather than
+  pulled in as a dependency. It works the same on web, mobile and the bare API, with no email or
+  SMS provider (SMS codes can be stolen with a SIM swap anyway).
+- **Grants, not flags.** A correct code is exchanged (`POST /v1/security/step-up`) for a random
+  token, stored as a SHA-256, that is valid for **one purpose** (`payout_account`,
+  `manage_security`), for **5 minutes**, **once**. The client sends it as `X-Step-Up-Token`. A
+  "stepped up until 10:45" flag on the session would let one code authorise anything for a while;
+  a grant authorises the one change the person is looking at.
+- **Spent with the change.** Routes marked `@RequireStepUp(purpose)` have the guard check the
+  token (read-only) before the handler runs, so no bank lookup happens without one. The handler
+  then spends it *inside the transaction that makes the change*: if saving fails and rolls back
+  (the bank now gives a different name, say), the grant is unspent and the person can retry
+  without a new code. If two requests race with one token, exactly one `UPDATE … WHERE used_at IS
+  NULL` wins.
+- **Each code works once.** The authenticator row records the newest time step accepted; a code
+  from that step or an earlier one is refused, so a code read over someone's shoulder is already
+  spent. Five wrong codes per 15 minutes per person (shared across set-up, step-up and recovery
+  codes) make guessing a 6-digit code take years.
+- **Setting up needs a recent sign-in.** Access tokens carry `auth_time` (OIDC's claim): when this
+  sign-in was proved with a password or Google, kept unchanged through refreshes
+  (`refresh_tokens.authenticated_at`). Adding an authenticator needs one from the last
+  10 minutes, so a copied refresh token can't enrol the thief's phone. Replacing an
+  authenticator means removing it first, which needs a code from it. What this can't stop: someone
+  with the password, on an account that has no authenticator yet, can set one up. They're stopped
+  later by the bank-change hold and the notice every login of the vendor gets (§24), and the
+  person is told about every authenticator added or removed and every recovery code used.
+- **Secrets at rest.** The TOTP secret has to be readable to check codes, so it can't be hashed.
+  It's sealed with AES-256-GCM under a key derived (HKDF) from `MFA_ENCRYPTION_KEY` (falling back to
+  `JWT_SECRET`), with the user's id as associated data: a sealed secret copied into another user's
+  row won't open. A version byte leaves room to rotate the key. Recovery codes have 50 bits of
+  randomness, so a plain SHA-256 is enough.
+- **403, not 401.** `step_up_required` and `step_up_enrolment_required` are 403s: the session is
+  fine. Clients treat a 401 as "signed out" and would throw the person back to the sign-in page.
+- **Who is asked.** People (vendors and staff). The marketplace's backend, calling with its API
+  key, isn't: there's no person to ask, and the marketplace authenticates its own users. Automatic
+  payouts (Phase 4) will take a `payout_account`-style grant when they're switched on.
+- **Not done: passkeys.** WebAuthn would be stronger (phishing-resistant) and is the natural next
+  factor; it needs the site's domain as the relying party, plus associated domains for the app.
 

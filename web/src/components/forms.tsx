@@ -1,14 +1,15 @@
 'use client';
 
 import clsx from 'clsx';
-import { ArrowDownUp, CircleCheck, FastForward, LoaderCircle, Sparkles, TriangleAlert } from 'lucide-react';
+import { ArrowDownUp, CircleCheck, FastForward, KeyRound, LoaderCircle, Sparkles, TriangleAlert } from 'lucide-react';
+import Link from 'next/link';
 import { useActionState, useEffect, useState } from 'react';
 import { convert, fastForward, lookupBankAccount, requestQuote, savePayoutAccount, simulateSale, withdraw, type ActionState } from '@/app/actions';
 import type { Balance, Bank } from '@/lib/api';
 import { compareMinor, formatMoney, parseMajorInput, toDecimalString } from '@/lib/money';
 import { useIdempotentAction } from './use-idempotent-action';
 
-function Feedback({ state }: { state: ActionState<unknown> }) {
+export function Feedback({ state }: { state: ActionState<unknown> }) {
   if (state.status === 'idle' || (state.status === 'ok' && !state.message)) return null;
   const ok = state.status === 'ok';
   const Icon = ok ? CircleCheck : TriangleAlert;
@@ -26,7 +27,29 @@ function Feedback({ state }: { state: ActionState<unknown> }) {
   );
 }
 
-function Submit({ pending, children, disabled }: { pending: boolean; children: React.ReactNode; disabled?: boolean }) {
+/** A one-time code from an authenticator app (or, where allowed, a recovery code). */
+export function CodeInput({ label = 'Code from your authenticator app', allowRecovery = false }: { label?: string; allowRecovery?: boolean }) {
+  return (
+    <div>
+      <label htmlFor="code" className="text-xs font-semibold text-muted">
+        {label}
+      </label>
+      <input
+        id="code"
+        name="code"
+        required
+        inputMode={allowRecovery ? 'text' : 'numeric'}
+        autoComplete="one-time-code"
+        maxLength={allowRecovery ? 11 : 6}
+        placeholder={allowRecovery ? '123456 or a recovery code' : '6 digits'}
+        className="tabular mt-1.5 w-full rounded-2xl bg-canvas px-4 py-3.5 text-lg font-bold tracking-[0.3em] ring-1 ring-line outline-none placeholder:text-sm placeholder:font-semibold placeholder:tracking-normal placeholder:text-subtle/70 focus:ring-2 focus:ring-brand-600"
+      />
+      {allowRecovery && <p className="mt-1.5 text-xs text-subtle">Lost your phone? A recovery code works here instead, once.</p>}
+    </div>
+  );
+}
+
+export function Submit({ pending, children, disabled }: { pending: boolean; children: React.ReactNode; disabled?: boolean }) {
   return (
     <button
       type="submit"
@@ -293,7 +316,18 @@ export function DevTools() {
  * show the name the bank gives, then save it only once the person confirms
  * that name. Changing the number or bank goes back to step one.
  */
-export function PayoutAccountForm({ banks, replacing, holdHours }: { banks: Bank[]; replacing: boolean; holdHours: number }) {
+export function PayoutAccountForm({
+  banks,
+  replacing,
+  holdLabel,
+  hasAuthenticator,
+}: {
+  banks: Bank[];
+  replacing: boolean;
+  /** e.g. "24 hours"; null when the marketplace has no hold. */
+  holdLabel: string | null;
+  hasAuthenticator: boolean;
+}) {
   const [bankCode, setBankCode] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [lookup, lookupAction, looking] = useActionState(lookupBankAccount, { status: 'idle' });
@@ -302,6 +336,25 @@ export function PayoutAccountForm({ banks, replacing, holdHours }: { banks: Bank
   // The confirmation only counts for exactly the account that was looked up.
   const current = found && found.bank.code === bankCode && found.accountNumber === accountNumber ? found : undefined;
   const saved = save.status === 'ok';
+
+  if (!hasAuthenticator) {
+    return (
+      <div className="space-y-3 rounded-2xl bg-brand-50 p-4 ring-1 ring-brand-200">
+        <KeyRound className="size-5 text-brand-800" aria-hidden />
+        <p className="text-sm font-bold">Set up an authenticator app first</p>
+        <p className="text-xs text-muted">
+          Changing where your money goes needs a code from an app on your phone, so someone who gets hold of your password or this browser
+          can’t do it.
+        </p>
+        <Link
+          href="/security"
+          className="inline-flex rounded-full bg-brand-800 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-brand-900"
+        >
+          Set it up
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -358,9 +411,11 @@ export function PayoutAccountForm({ banks, replacing, holdHours }: { banks: Bank
           <p className="text-lg font-extrabold tracking-tight">{current.accountName}</p>
           {replacing && (
             <p className="text-xs text-warning-ink">
-              For your safety, withdrawals to a new account wait {holdHours} hours, and everyone who signs in to this store is told about the change.
+              For your safety, {holdLabel ? `withdrawals to a new account wait ${holdLabel}, and ` : ''}everyone who signs in to this store is
+              told about the change.
             </p>
           )}
+          <CodeInput allowRecovery />
           <Feedback state={save} />
           <Submit pending={saving}>Yes, this is my account. Save it</Submit>
         </form>

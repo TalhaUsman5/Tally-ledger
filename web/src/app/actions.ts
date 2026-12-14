@@ -14,8 +14,11 @@ import {
   type Order,
   type PayoutAccount,
   type Quote,
+  type RecoveryCodes,
   type ResolvedAccount,
+  type StepUp,
 } from '@/lib/api';
+import QRCode from 'qrcode';
 import { DEMO_ACCOUNTS } from '@/lib/demo';
 import { parseMajorInput } from '@/lib/money';
 import { accessToken, devToolsEnabled } from '@/lib/session';
@@ -55,6 +58,18 @@ function friendly(err: ApiError): string {
       return 'Your payout account was changed recently, so withdrawals are paused until the safety hold ends.';
     case 'rate_limited':
       return 'Too many tries for now. Wait a while and try again.';
+    case 'invalid_code':
+      return 'That code didn’t work. Type the newest code your authenticator app shows.';
+    case 'step_up_enrolment_required':
+      return 'Set up an authenticator app first: this change needs a code from it.';
+    case 'step_up_required':
+      return 'That confirmation has expired. Enter a new code.';
+    case 'recent_sign_in_required':
+      return 'For your security, sign out and sign in again, then set up your authenticator app within 10 minutes.';
+    case 'authenticator_exists':
+      return 'An authenticator app is already set up.';
+    case 'no_pending_authenticator':
+      return 'Set-up took too long and expired. Start again.';
     default:
       // Unexpected failures carry the request id, so a report leads straight to the logs.
       return err.status >= 500 && err.requestId ? `${err.message} (ref ${err.requestId})` : err.message;
@@ -146,18 +161,29 @@ export async function lookupBankAccount(_: ActionState<ResolvedAccount>, formDat
   }
 }
 
-/** Step 2: save it under the name the person just confirmed. */
+const CODE = /^(\d{6}|[A-Za-z0-9]{5}-?[A-Za-z0-9]{5})$/;
+const readCode = (formData: FormData) => String(formData.get('code') ?? '').trim().replace(/\s+/g, '');
+
+/** Swaps a code from the authenticator app (or a recovery code) for a single-use step-up token. */
+async function stepUp(purpose: 'payout_account' | 'manage_security', code: string): Promise<Record<string, string>> {
+  const { token } = await asVendor.post<StepUp>('/v1/security/step-up', { purpose, code });
+  return { 'X-Step-Up-Token': token };
+}
+
+/** Step 2: save it under the name the person just confirmed, with a fresh code. */
 export async function savePayoutAccount(_: ActionState, formData: FormData): Promise<ActionState> {
   const bankCode = String(formData.get('bankCode') ?? '');
   const accountNumber = String(formData.get('accountNumber') ?? '');
   const accountName = String(formData.get('accountName') ?? '');
+  const code = readCode(formData);
   if (!bankCode || !ACCOUNT_NUMBER.test(accountNumber) || !accountName) return { status: 'error', message: 'Invalid request.' };
+  if (!CODE.test(code)) return { status: 'error', message: 'Enter the 6-digit code from your authenticator app.' };
   try {
-    const { payoutAccount, changed } = await asVendor.put<{ payoutAccount: PayoutAccount; changed: boolean }>('/v1/me/payout-account', {
-      bankCode,
-      accountNumber,
-      accountName,
-    });
+    const { payoutAccount, changed } = await asVendor.put<{ payoutAccount: PayoutAccount; changed: boolean }>(
+      '/v1/me/payout-account',
+      { bankCode, accountNumber, accountName },
+      await stepUp('payout_account', code),
+    );
     refresh();
     if (!changed) return { status: 'ok', message: 'That’s already your payout account. Nothing changed.' };
     return {
@@ -166,6 +192,56 @@ export async function savePayoutAccount(_: ActionState, formData: FormData): Pro
         ? `Saved. For your safety, withdrawals to the new account start ${new Date(payoutAccount.usableFrom).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' })}.`
         : 'Saved. Withdrawals will go to this account.',
     };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// ---- Sign-in security ------------------------------------------------------------
+
+export type AuthenticatorSetupState = { secret: string; qrSvg: string; otpauthUri: string };
+
+/** Starts setting up an authenticator app: a QR code to scan, or a key to type. */
+export async function startAuthenticatorSetup(): Promise<ActionState<AuthenticatorSetupState>> {
+  try {
+    const setup = await asVendor.post<{ secret: string; otpauthUri: string }>('/v1/security/authenticator', {});
+    const qrSvg = await QRCode.toString(setup.otpauthUri, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    return { status: 'ok', data: { secret: setup.secret, otpauthUri: setup.otpauthUri, qrSvg } };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Finishes set-up with the first code; the recovery codes come back once. */
+export async function confirmAuthenticator(_: ActionState<string[]>, formData: FormData): Promise<ActionState<string[]>> {
+  const code = readCode(formData);
+  if (!/^\d{6}$/.test(code)) return { status: 'error', message: 'Enter the 6-digit code the app shows.' };
+  try {
+    const res = await asVendor.post<RecoveryCodes>('/v1/security/authenticator/confirm', { code });
+    return { status: 'ok', data: res.recoveryCodes };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function replaceRecoveryCodes(_: ActionState<string[]>, formData: FormData): Promise<ActionState<string[]>> {
+  const code = readCode(formData);
+  if (!CODE.test(code)) return { status: 'error', message: 'Enter a code from your authenticator app.' };
+  try {
+    const res = await asVendor.post<RecoveryCodes>('/v1/security/recovery-codes', {}, undefined, await stepUp('manage_security', code));
+    return { status: 'ok', data: res.recoveryCodes };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+export async function removeAuthenticator(_: ActionState, formData: FormData): Promise<ActionState> {
+  const code = readCode(formData);
+  if (!CODE.test(code)) return { status: 'error', message: 'Enter a code from your authenticator app.' };
+  try {
+    await asVendor.delete('/v1/security/authenticator', await stepUp('manage_security', code));
+    refresh();
+    return { status: 'ok', message: 'Authenticator app removed.' };
   } catch (err) {
     return fail(err);
   }

@@ -6,6 +6,7 @@ import { PayoutAccountForm } from '@/components/forms';
 import { PayoutAccountCard } from '@/components/payout-account';
 import { Card, PageTitle, SectionHeader, Skeleton } from '@/components/ui';
 import { me } from '@/lib/api';
+import { durationLabel } from '@/lib/dates';
 
 export const metadata: Metadata = { title: 'Payout account' };
 
@@ -24,8 +25,8 @@ export default function PayoutAccountPage() {
 }
 
 async function PayoutAccount() {
-  const [{ payoutAccount }, { data: banks }, vendor] = await Promise.all([me.payoutAccount(), me.banks(), me.profile()]);
-  const holdHours = Math.round(vendor.bankChangeHoldSeconds / 3600);
+  const [{ payoutAccount }, { data: banks }, vendor, security] = await Promise.all([me.payoutAccount(), me.banks(), me.profile(), me.security()]);
+  const hold = durationLabel(vendor.bankChangeHoldSeconds);
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
       <Card className="p-5">
@@ -36,17 +37,21 @@ async function PayoutAccount() {
             <strong className="text-ink">Checked with your bank.</strong> We ask the bank who holds the account and show you the name before
             anything is saved, so a mistyped number can’t send your money to a stranger.
           </p>
-          {holdHours > 0 && (
+          <p>
+            <strong className="text-ink">A code from your phone.</strong> Changes need a code from your authenticator app, so a stolen password or
+            an unlocked laptop isn’t enough.
+          </p>
+          {hold && (
             <p>
-              <strong className="text-ink">A {holdHours}-hour hold after a change.</strong> If someone got into your account and changed where your
-              money goes, you’d be told straight away and have time to stop it before any withdrawal is sent.
+              <strong className="text-ink">A {hold} hold after a change.</strong> If someone got into your account and changed where your money
+              goes, you’d be told straight away and have time to stop it before any withdrawal is sent.
             </p>
           )}
         </div>
       </Card>
       <Card className="p-5">
         <SectionHeader title={payoutAccount ? 'Change account' : 'Add an account'} />
-        <PayoutAccountForm banks={banks} replacing={payoutAccount !== null} holdHours={holdHours} />
+        <PayoutAccountForm banks={banks} replacing={payoutAccount !== null} holdLabel={hold} hasAuthenticator={security.authenticator !== null} />
       </Card>
     </div>
   );

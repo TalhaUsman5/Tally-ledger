@@ -33,7 +33,7 @@ type Credential = { kind: 'vendor' } | { kind: 'marketplace' } | { kind: 'none' 
 
 export async function request<T>(
   cred: Credential,
-  method: 'GET' | 'POST' | 'PUT',
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown,
   idempotencyKey?: string,
@@ -80,8 +80,10 @@ export async function request<T>(
 
 const client = (cred: Credential) => ({
   get: <T>(path: string) => request<T>(cred, 'GET', path),
-  post: <T>(path: string, body: unknown, idempotencyKey?: string) => request<T>(cred, 'POST', path, body ?? {}, idempotencyKey),
-  put: <T>(path: string, body: unknown) => request<T>(cred, 'PUT', path, body ?? {}),
+  post: <T>(path: string, body: unknown, idempotencyKey?: string, headers?: Record<string, string>) =>
+    request<T>(cred, 'POST', path, body ?? {}, idempotencyKey, headers),
+  put: <T>(path: string, body: unknown, headers?: Record<string, string>) => request<T>(cred, 'PUT', path, body ?? {}, undefined, headers),
+  delete: <T>(path: string, headers?: Record<string, string>) => request<T>(cred, 'DELETE', path, undefined, undefined, headers),
 });
 
 export const asVendor = client({ kind: 'vendor' });
@@ -112,6 +114,10 @@ export type GoogleSignInResponse = Schemas['GoogleSignInResponse'];
 export type PayoutAccount = Schemas['PayoutAccountResponse'];
 export type Bank = Schemas['BankResponse'];
 export type ResolvedAccount = Schemas['ResolvedAccountResponse'];
+export type SecurityState = Schemas['SecurityStateResponse'];
+export type AuthenticatorSetup = Schemas['AuthenticatorSetupResponse'];
+export type RecoveryCodes = Schemas['RecoveryCodesResponse'];
+export type StepUp = Schemas['StepUpResponse'];
 
 // ---- Typed reads ------------------------------------------------------------
 
@@ -130,6 +136,7 @@ export const me = {
   withdrawals: () => asVendor.get<Schemas['WithdrawalListResponse']>('/v1/me/withdrawals'),
   payoutAccount: () => asVendor.get<Schemas['PayoutAccountStateResponse']>('/v1/me/payout-account'),
   banks: () => asVendor.get<Schemas['BankListResponse']>('/v1/banks'),
+  security: () => asVendor.get<SecurityState>('/v1/security'),
 };
 
 export const platform = {

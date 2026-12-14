@@ -26,6 +26,9 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
+      # Seals authenticator-app secrets. Never change it once people have set one up.
+      - key: MFA_ENCRYPTION_KEY
+        generateValue: true
       # A public demo runs on the fake Paystack, on purpose: no real money moves.
       - key: PAYSTACK_MODE
         value: fake

@@ -3,7 +3,8 @@ import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation
 import { AuditService } from '../audit/audit.service.js';
 import { RateLimiter } from '../auth/rate-limiter.js';
 import { Errors } from '../common/errors.js';
-import { Access, CurrentTenant, CurrentUser, Idempotent, IdempotencyKey, type Tenant, type UserPrincipal } from '../common/http.js';
+import { StepUpService } from '../auth/step-up.service.js';
+import { Access, CurrentTenant, CurrentUser, Idempotent, IdempotencyKey, RequireStepUp, StepUpGrant, type Tenant, type UserPrincipal } from '../common/http.js';
 import { isCurrency, parseMinor } from '../common/money.js';
 import { Database } from '../db/database.js';
 import { BooksService } from '../ledger/books.service.js';
@@ -76,6 +77,7 @@ export class MeController {
     @Inject(RateLimiter) private readonly limiter: RateLimiter,
     @Inject(StatusHistoryService) private readonly statusHistory: StatusHistoryService,
     @Inject(PayoutAccountsService) private readonly payoutAccounts: PayoutAccountsService,
+    @Inject(StepUpService) private readonly stepUp: StepUpService,
   ) {}
 
   @Get()
@@ -137,21 +139,29 @@ export class MeController {
   }
 
   @Put('payout-account')
+  @RequireStepUp('payout_account')
   @ApiOperation({
     summary: 'Set my payout bank account',
     description:
-      'Look the account up first (POST /v1/banks/resolve) and send back the name the bank gave. Replacing an account puts withdrawals on hold ' +
+      'Look the account up first (POST /v1/banks/resolve) and send back the name the bank gave, with a step-up token for "payout_account" ' +
+      '(POST /v1/security/step-up). Replacing an account puts withdrawals on hold ' +
       "for the marketplace's bank-change hold (24 hours by default) and notifies every login of the vendor. Five changes a day.",
   })
   @ApiBody({ type: SetPayoutAccountDto })
   @ApiOkResponse({ type: SetPayoutAccountResponse })
-  async setPayoutAccount(@CurrentUser() me: UserPrincipal, @Body() body: SetPayoutAccountDto): Promise<SetPayoutAccountResponse> {
+  async setPayoutAccount(
+    @CurrentUser() me: UserPrincipal,
+    @Body() body: SetPayoutAccountDto,
+    @StepUpGrant() grant: string | null,
+  ): Promise<SetPayoutAccountResponse> {
     await this.limiter.hit({ key: `payout-account:vendor:${me.vendorId}`, max: 5, windowSeconds: 86_400 });
     const { account, changed } = await this.payoutAccounts.set(
       me.tenant.id,
       me.vendorId!,
       { bankCode: body.bankCode, accountNumber: body.accountNumber, confirmedName: body.accountName },
       `user:${me.userId}`,
+      // The grant is spent only if the account is saved.
+      (sql) => this.stepUp.spend(sql, grant!, 'payout_account'),
     );
     return { payoutAccount: payoutAccountView(account), changed };
   }

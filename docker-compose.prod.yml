@@ -8,6 +8,7 @@ x-api-env: &api-env
   DATABASE_URL: postgres://ledger:${POSTGRES_PASSWORD:-ledger}@postgres:5432/ledger
   REDIS_URL: redis://redis:6379/0
   JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET to 32+ random characters}
+  MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-} # optional; falls back to a key derived from JWT_SECRET
   PAYSTACK_MODE: ${PAYSTACK_MODE:-fake}
   PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
   # A public demo runs the fake provider on purpose; a real deployment sets PAYSTACK_MODE=live.
