@@ -8,24 +8,24 @@ import { type Alerts, ALERTS } from '../src/common/alerts.js';
 import { type AppConfig, CONFIG, loadConfig } from '../src/config.js';
 import { Database } from '../src/db/database.js';
 import { JobsService } from '../src/jobs/jobs.service.js';
-import { FakePaystackClient } from '../src/payments/paystack.fake.js';
-import { PAYSTACK_CLIENT } from '../src/payments/paystack.types.js';
+import { FakePaystack } from '../src/payments/paystack.fake.js';
+import { PAYMENT_PROVIDER } from '../src/payments/provider.js';
 import { FakePushClient, PUSH_CLIENT } from '../src/notifications/push.client.js';
 import { createTenant, type TestTenant } from './db-helpers.js';
 
 export interface TestApp {
   app: INestApplication;
   db: Database;
-  fake: FakePaystackClient;
+  fake: FakePaystack;
   push: FakePushClient;
   jobs: JobsService;
   close(): Promise<void>;
 }
 
 export async function createTestApp(opts: { google?: GoogleOidc; config?: Partial<AppConfig>; alerts?: Pick<Alerts, 'send'> } = {}): Promise<TestApp> {
-  const fake = new FakePaystackClient();
+  const fake = new FakePaystack();
   let builder = Test.createTestingModule({ imports: [AppModule] })
-    .overrideProvider(PAYSTACK_CLIENT)
+    .overrideProvider(PAYMENT_PROVIDER)
     .useValue(fake);
   if (opts.google) builder = builder.overrideProvider(GOOGLE_OIDC).useValue(opts.google);
   if (opts.alerts) builder = builder.overrideProvider(ALERTS).useValue(opts.alerts);

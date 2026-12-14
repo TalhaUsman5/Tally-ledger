@@ -2,8 +2,8 @@ import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
 import { type AppConfig, CONFIG, loadConfig } from '../src/config.js';
 import { JobsService } from '../src/jobs/jobs.service.js';
-import { FakePaystackClient } from '../src/payments/paystack.fake.js';
-import { PAYSTACK_CLIENT } from '../src/payments/paystack.types.js';
+import { FakePaystack } from '../src/payments/paystack.fake.js';
+import { PAYMENT_PROVIDER } from '../src/payments/provider.js';
 import { WorkerModule } from '../src/worker.module.js';
 
 describe('worker process', () => {
@@ -12,8 +12,8 @@ describe('worker process', () => {
     const moduleRef = await Test.createTestingModule({ imports: [WorkerModule] })
       .overrideProvider(CONFIG)
       .useValue(config)
-      .overrideProvider(PAYSTACK_CLIENT)
-      .useValue(new FakePaystackClient())
+      .overrideProvider(PAYMENT_PROVIDER)
+      .useValue(new FakePaystack())
       .compile();
     const app = await moduleRef.init();
     const jobs = app.get(JobsService);

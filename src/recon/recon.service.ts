@@ -114,6 +114,13 @@ export class ReconService {
 
     add('audit_chain', 'Every audit event is intact and links to the one before it', await q(AUDIT_CHAIN_BREAKS_SQL));
 
+    add(
+      'webhook_inbox',
+      'No provider webhook about this marketplace has been given up on',
+      await q(`SELECT id, event_type, subject_kind, subject_ref, attempts, last_error, dead_at FROM webhook_events
+               WHERE tenant_id = $1 AND dead_at IS NOT NULL ORDER BY id`),
+    );
+
     const openExceptions = (
       await q(`SELECT id, kind, reference, details, created_at FROM recon_exceptions
                WHERE (tenant_id = $1 OR tenant_id IS NULL) AND status = 'open' ORDER BY id`)

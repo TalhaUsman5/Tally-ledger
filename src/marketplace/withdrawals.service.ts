@@ -8,11 +8,12 @@ import { Database, type Sql } from '../db/database.js';
 import { AccountsService, SystemAccounts, vendorAvailableAccount } from '../ledger/accounts.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import {
-  PAYSTACK_CLIENT,
-  type PaystackClient,
+  PAYMENT_PROVIDER,
+  type PaymentProvider,
   ProviderRejectedError,
   ProviderUnavailableError,
-} from '../payments/paystack.types.js';
+  type TransferState,
+} from '../payments/provider.js';
 import { recordReconException } from '../recon/exceptions.js';
 import type { WithdrawalRow, WithdrawalStatus } from './rows.js';
 import { VendorsService } from './vendors.service.js';
@@ -40,7 +41,7 @@ export class WithdrawalsService {
     @Inject(LedgerService) private readonly ledger: LedgerService,
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(VendorsService) private readonly vendors: VendorsService,
-    @Inject(PAYSTACK_CLIENT) private readonly paystack: PaystackClient,
+    @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
@@ -104,7 +105,7 @@ export class WithdrawalsService {
 
   private async submit(w: WithdrawalRow): Promise<WithdrawalRow> {
     try {
-      const transfer = await this.paystack.initiateTransfer({
+      const transfer = await this.provider.initiateTransfer({
         reference: w.id,
         amount: w.amount,
         currency: w.currency,
@@ -118,13 +119,13 @@ export class WithdrawalsService {
           [w.id, transfer.transferCode],
         ),
       );
-      if (transfer.status === 'success' || transfer.status === 'failed') return this.applyOutcome(w.id, transfer.status);
+      if (transfer.state === 'succeeded' || transfer.state === 'failed') return this.applyOutcome(w.id, transfer.state);
       return updated ?? this.reload(w.id);
     } catch (err) {
       if (err instanceof ProviderRejectedError) {
         // A rejection can mean "duplicate reference", i.e. the transfer exists.
         // Ask the provider before giving the money back.
-        const remote = await this.paystack.verifyTransfer(w.id).catch(() => undefined);
+        const remote = await this.provider.verifyTransfer(w.id).catch(() => undefined);
         if (remote === null) return this.applyOutcome(w.id, 'failed', err.message);
         return this.markUnknown(w.id, err.message);
       }
@@ -147,14 +148,14 @@ export class WithdrawalsService {
   }
 
   /** Applies a definite outcome. Every transition is idempotent and guarded by a row lock. */
-  async applyOutcome(id: string, outcome: 'success' | 'failed' | 'reversed', reason?: string): Promise<WithdrawalRow> {
+  async applyOutcome(id: string, outcome: Exclude<TransferState, 'pending'>, reason?: string): Promise<WithdrawalRow> {
     return this.db.tx(async (sql) => {
       const w = await sql.one<WithdrawalRow>(`SELECT * FROM withdrawals WHERE id = $1 FOR UPDATE`, [id]);
       const t = w.tenant_id;
       const inFlight = IN_FLIGHT.includes(w.status);
       const account = (spec: Parameters<AccountsService['ensure']>[2]) => this.accounts.ensure(sql, t, spec, w.currency);
 
-      if (outcome === 'success' && inFlight) {
+      if (outcome === 'succeeded' && inFlight) {
         const clearing = await account(SystemAccounts.withdrawalsClearing);
         const paystack = await account(SystemAccounts.paystackBalance);
         await this.ledger.post(sql, {
@@ -202,7 +203,7 @@ export class WithdrawalsService {
     });
   }
 
-  /** Reconciles one withdrawal with Paystack's view of its transfer. */
+  /** Reconciles one withdrawal with the provider's view of its transfer. */
   async syncFromProvider(id: string): Promise<WithdrawalRow | null> {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
     const w = isUuid ? await this.db.sql.maybeOne<WithdrawalRow>(`SELECT * FROM withdrawals WHERE id = $1`, [id]) : null;
@@ -211,14 +212,12 @@ export class WithdrawalsService {
       return null;
     }
     if (!IN_FLIGHT.includes(w.status) && w.status !== 'completed') return w;
-    const remote = await this.paystack.verifyTransfer(w.id);
+    const remote = await this.provider.verifyTransfer(w.id);
     if (remote === null) {
-      // Paystack never received it. Resubmitting with the same reference is safe.
+      // The provider never received it. Resubmitting with the same reference is safe.
       return w.status === 'unknown' || w.status === 'funds_held' ? this.submit(w) : w;
     }
-    if (remote.status === 'success' || remote.status === 'failed' || remote.status === 'reversed') {
-      return this.applyOutcome(w.id, remote.status);
-    }
+    if (remote.state !== 'pending') return this.applyOutcome(w.id, remote.state);
     return w; // pending / otp / processing: check again later
   }
 

@@ -71,8 +71,8 @@ describe('row-level security', () => {
     expect(noTenant).toBeInstanceOf(DatabaseError);
 
     const a = await Client.forNewTenant(t);
-    const webhooks = await failure(t.db.tenant(a.tenant.id).many(`SELECT id FROM webhook_events LIMIT 1`));
-    expect(webhooks?.message).toMatch(/permission denied/);
+    const tokens = await failure(t.db.tenant(a.tenant.id).many(`SELECT id FROM refresh_tokens LIMIT 1`));
+    expect(tokens?.message).toMatch(/permission denied/);
   });
 
   it('serves the vendor portal through the tenant scope', async () => {

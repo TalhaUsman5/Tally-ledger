@@ -12,12 +12,7 @@ import {
 } from '../ledger/accounts.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import type { PostingLine } from '../ledger/ledger.types.js';
-import {
-  PAYSTACK_CLIENT,
-  type PaystackClient,
-  ProviderRejectedError,
-  ProviderUnavailableError,
-} from '../payments/paystack.types.js';
+import { PAYMENT_PROVIDER, type PaymentProvider, ProviderRejectedError, ProviderUnavailableError } from '../payments/provider.js';
 import { recordReconException } from '../recon/exceptions.js';
 import { nonZero } from './orders.service.js';
 import type { OrderRow, PayoutHoldRow, RefundRow } from './rows.js';
@@ -44,7 +39,7 @@ export class RefundsService {
     @Inject(Database) private readonly db: Database,
     @Inject(LedgerService) private readonly ledger: LedgerService,
     @Inject(AccountsService) private readonly accounts: AccountsService,
-    @Inject(PAYSTACK_CLIENT) private readonly paystack: PaystackClient,
+    @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
   ) {}
 
   async create(tenant: Tenant, orderId: string, amount: bigint, idempotencyKey: string): Promise<RefundRow> {
@@ -143,8 +138,8 @@ export class RefundsService {
   private async submit(refund: RefundRow): Promise<RefundRow> {
     const order = await this.db.sql.one<OrderRow>(`SELECT * FROM orders WHERE id = $1`, [refund.order_id]);
     try {
-      const result = await this.paystack.createRefund({
-        transactionReference: order.paystack_reference,
+      const result = await this.provider.createRefund({
+        chargeReference: order.paystack_reference,
         amount: refund.amount,
         currency: refund.currency,
       });
@@ -231,13 +226,13 @@ export class RefundsService {
     });
   }
 
-  /** Asks Paystack for the refund's status and applies it if final. */
+  /** Asks the provider for the refund's status and applies it if final. */
   async syncFromProvider(refundId: string): Promise<RefundRow> {
     const refund = await this.db.sql.one<RefundRow>(`SELECT * FROM refunds WHERE id = $1`, [refundId]);
     if (!refund.provider_refund_id || refund.status !== 'processing') return refund;
-    const remote = await this.paystack.fetchRefund(refund.provider_refund_id);
-    if (remote?.status === 'processed') return this.applyOutcome(refund.id, 'processed');
-    if (remote?.status === 'failed') return this.applyOutcome(refund.id, 'failed', 'refund failed at provider');
+    const remote = await this.provider.fetchRefund(refund.provider_refund_id);
+    if (remote?.state === 'processed') return this.applyOutcome(refund.id, 'processed');
+    if (remote?.state === 'failed') return this.applyOutcome(refund.id, 'failed', `refund ${remote.providerStatus} at provider`);
     return refund;
   }
 

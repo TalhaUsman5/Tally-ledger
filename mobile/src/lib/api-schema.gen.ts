@@ -400,6 +400,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ops/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Provider webhooks about this marketplace's orders, withdrawals and refunds, newest first */
+        get: operations["OpsController_listWebhooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/webhooks/{webhookId}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a webhook the worker gave up on, once the cause is fixed. Audited. */
+        post: operations["OpsController_replayWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ops/audit": {
         parameters: {
             query?: never;
@@ -1449,6 +1483,41 @@ export interface components {
             /** @example Checked against the delivery log */
             note?: string;
         };
+        WebhookEventResponse: {
+            /** @example 1042 */
+            id: string;
+            /** @example paystack */
+            provider: string;
+            /**
+             * @description The provider's own name for the event
+             * @example transfer.success
+             */
+            type: string;
+            /**
+             * @description What it is about; null for events we ignore
+             * @enum {string|null}
+             */
+            subjectKind: "charge" | "transfer" | "refund" | null;
+            /** @description Charge reference, withdrawal id or provider refund id */
+            subjectReference: string | null;
+            /** @enum {string} */
+            state: "pending" | "processed" | "dead";
+            /** @description Attempts since it was received or last replayed */
+            attempts: number;
+            lastError: string | null;
+            /** Format: date-time */
+            receivedAt: string;
+            /** Format: date-time */
+            processedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When we gave up on it
+             */
+            deadAt: string | null;
+        };
+        WebhookListResponse: {
+            data: components["schemas"]["WebhookEventResponse"][];
+        };
         AuditEventResponse: {
             /**
              * @description Position in this tenant's chain
@@ -2199,6 +2268,49 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalResponse"];
+                };
+            };
+        };
+    };
+    OpsController_listWebhooks: {
+        parameters: {
+            query?: {
+                limit?: number;
+                state?: "pending" | "processed" | "dead";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookListResponse"];
+                };
+            };
+        };
+    };
+    OpsController_replayWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                webhookId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookEventResponse"];
                 };
             };
         };

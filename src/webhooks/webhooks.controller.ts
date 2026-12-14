@@ -1,4 +1,4 @@
-import { Controller, Headers, HttpCode, Inject, Post, Req } from '@nestjs/common';
+import { Controller, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { type AppRequest, Public } from '../common/http.js';
 import { WebhooksService } from './webhooks.service.js';
@@ -8,12 +8,15 @@ import { WebhooksService } from './webhooks.service.js';
 export class WebhooksController {
   constructor(@Inject(WebhooksService) private readonly webhooks: WebhooksService) {}
 
-  /** Authenticated by HMAC signature over the raw body, not by API key. */
+  /**
+   * POST /webhooks/<provider>, e.g. /webhooks/paystack. Authenticated by the
+   * provider's signature over the raw body, not by API key.
+   */
   @Public()
-  @Post('paystack')
+  @Post(':provider')
   @HttpCode(200)
-  async paystack(@Req() req: AppRequest, @Headers('x-paystack-signature') signature?: string) {
-    const { duplicate } = await this.webhooks.ingest(req.rawBody, signature);
+  async receive(@Param('provider') provider: string, @Req() req: AppRequest) {
+    const { duplicate } = await this.webhooks.ingest(provider, req.rawBody, req.headers);
     return { received: true, duplicate };
   }
 }

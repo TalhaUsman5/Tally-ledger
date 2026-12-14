@@ -4,8 +4,8 @@ import { AppError } from '../common/errors.js';
 import { Public } from '../common/http.js';
 import { type AppConfig, CONFIG } from '../config.js';
 import { JobsService } from '../jobs/jobs.service.js';
-import { FakePaystackClient } from '../payments/paystack.fake.js';
-import { PAYSTACK_CLIENT, type PaystackClient } from '../payments/paystack.types.js';
+import { FakePaystack } from '../payments/paystack.fake.js';
+import { PAYMENT_PROVIDER, type PaymentProvider } from '../payments/provider.js';
 import { computePaystackSignature } from '../payments/signature.js';
 import { WebhooksService } from '../webhooks/webhooks.service.js';
 
@@ -19,7 +19,7 @@ import { WebhooksService } from '../webhooks/webhooks.service.js';
 export class DevController {
   constructor(
     @Inject(CONFIG) private readonly config: AppConfig,
-    @Inject(PAYSTACK_CLIENT) private readonly paystack: PaystackClient,
+    @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
     @Inject(WebhooksService) private readonly webhooks: WebhooksService,
     @Inject(JobsService) private readonly jobs: JobsService,
   ) {}
@@ -44,7 +44,7 @@ export class DevController {
   @ApiOperation({ summary: 'Simulate a transfer outcome (success | failed | reversed), then deliver the webhook' })
   async transfer(@Param('reference') reference: string, @Param('status') status: string, @Body() body: { deliveries?: number }) {
     if (!['success', 'failed', 'reversed'].includes(status)) throw new AppError(400, 'validation_error', 'bad status');
-    this.fake().setTransferStatus(reference, status as 'success' | 'failed' | 'reversed');
+    this.fake().setTransferStatus(reference, status);
     return this.deliver(`transfer.${status}`, { reference, status }, body?.deliveries);
   }
 
@@ -54,7 +54,7 @@ export class DevController {
   @ApiOperation({ summary: 'Simulate a refund outcome (processed | failed), then deliver the webhook' })
   async refund(@Param('refundId') refundId: string, @Param('status') status: string, @Body() body: { deliveries?: number }) {
     if (!['processed', 'failed'].includes(status)) throw new AppError(400, 'validation_error', 'bad status');
-    this.fake().setRefundStatus(refundId, status as 'processed' | 'failed');
+    this.fake().setRefundStatus(refundId, status);
     return this.deliver(`refund.${status}`, { id: refundId, status }, body?.deliveries);
   }
 
@@ -68,18 +68,18 @@ export class DevController {
     return this.jobs.runAllOnce({ now: body?.now ? new Date(body.now) : undefined });
   }
 
-  private fake(): FakePaystackClient {
-    if (this.config.paystackMode !== 'fake' || !(this.paystack instanceof FakePaystackClient)) {
+  private fake(): FakePaystack {
+    if (this.config.paystackMode !== 'fake' || !(this.provider instanceof FakePaystack)) {
       throw new AppError(404, 'not_found', 'Not found');
     }
-    return this.paystack;
+    return this.provider;
   }
 
   private async deliver(event: string, data: Record<string, unknown>, deliveries = 1) {
     const raw = Buffer.from(JSON.stringify({ event, data }));
     const signature = computePaystackSignature(raw, this.config.paystackSecretKey);
     const results = [];
-    for (let i = 0; i < Math.min(Math.max(deliveries, 1), 10); i++) results.push(await this.webhooks.ingest(raw, signature));
+    for (let i = 0; i < Math.min(Math.max(deliveries, 1), 10); i++) results.push(await this.webhooks.ingest('paystack', raw, { 'x-paystack-signature': signature }));
     return { event, deliveries: results.length, stored: results.filter((r) => !r.duplicate).length };
   }
 }

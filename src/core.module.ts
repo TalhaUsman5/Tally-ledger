@@ -3,9 +3,9 @@ import { type AppConfig, CONFIG, loadConfig } from './config.js';
 import { Database } from './db/database.js';
 import { AccountsService } from './ledger/accounts.service.js';
 import { LedgerService } from './ledger/ledger.service.js';
-import { FakePaystackClient } from './payments/paystack.fake.js';
-import { HttpPaystackClient } from './payments/paystack.http.js';
-import { PAYSTACK_CLIENT } from './payments/paystack.types.js';
+import { PaystackProvider } from './payments/paystack.js';
+import { FakePaystack } from './payments/paystack.fake.js';
+import { PAYMENT_PROVIDER } from './payments/provider.js';
 
 @Global()
 @Module({
@@ -13,17 +13,17 @@ import { PAYSTACK_CLIENT } from './payments/paystack.types.js';
     { provide: CONFIG, useFactory: () => loadConfig() },
     { provide: Database, inject: [CONFIG], useFactory: (c: AppConfig) => new Database(c.databaseUrl) },
     {
-      provide: PAYSTACK_CLIENT,
+      provide: PAYMENT_PROVIDER,
       inject: [CONFIG],
       useFactory: (c: AppConfig) =>
         c.paystackMode === 'fake'
-          ? new FakePaystackClient()
-          : new HttpPaystackClient(c.paystackSecretKey, c.paystackBaseUrl, c.paystackTimeoutMs),
+          ? new FakePaystack(c.paystackSecretKey)
+          : new PaystackProvider(c.paystackSecretKey, c.paystackBaseUrl, c.paystackTimeoutMs),
     },
     AccountsService,
     LedgerService,
   ],
-  exports: [CONFIG, Database, PAYSTACK_CLIENT, AccountsService, LedgerService],
+  exports: [CONFIG, Database, PAYMENT_PROVIDER, AccountsService, LedgerService],
 })
 export class CoreModule implements OnApplicationShutdown {
   constructor(@Inject(Database) private readonly db: Database) {}

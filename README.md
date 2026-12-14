@@ -96,7 +96,7 @@ By default Paystack runs in **fake mode**: an in-memory double plus `/dev/*` end
 ▸ Vendor withdraws ₦10,000 to their bank; Paystack confirms
   vendor balance             available ₦8,000.00 · pending ₦0.00
 ▸ Reconciliation
-  trial_balance ✓  balance_cache ✓  version_chain ✓  escrow ✓  vendor_pending ✓  withdrawals_clearing ✓  refunds_clearing ✓  audit_chain ✓
+  trial_balance ✓  balance_cache ✓  version_chain ✓  escrow ✓  vendor_pending ✓  withdrawals_clearing ✓  refunds_clearing ✓  closed_periods ✓  audit_chain ✓  webhook_inbox ✓
 ```
 
 ## API
@@ -135,8 +135,8 @@ migrations/            schema; the ledger invariants live in 001_ledger_core.sql
 src/ledger/            posting engine (LedgerService), accounts, chart of accounts
 src/idempotency/       HTTP Idempotency-Key interceptor
 src/marketplace/       orders/escrow, refunds, payout holds, withdrawals, FX
-src/payments/          Paystack client (HTTP + fake), webhook signatures
-src/webhooks/          ingest-then-process webhook pipeline
+src/payments/          provider interface; Paystack adapter (HTTP + fake), webhook signatures
+src/webhooks/          webhook inbox: ingest, process with backoff, dead letters, replay
 src/recon/             reconciliation checks and exceptions
 src/jobs/              background jobs (SKIP LOCKED / leases)
 src/worker.ts          worker process: runs the jobs apart from the API

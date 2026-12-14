@@ -103,7 +103,7 @@ describe('HTTP idempotency', () => {
     const vendorId = await c.vendor();
     const key = randomUUID();
     const body = { vendorId, currency: 'NGN', amount: '50000', buyerEmail: 'b@example.com' };
-    t.fake.injectFault('initializeTransaction', 'unavailable');
+    t.fake.injectFault('initializeCharge', 'unavailable');
     const failed = await c.post('/v1/orders', body, key).expect(503);
     expect(failed.body.error.code).toBe('provider_unavailable');
     const retried = await c.post('/v1/orders', body, key).expect(201);

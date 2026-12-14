@@ -885,6 +885,91 @@
         ]
       }
     },
+    "/v1/ops/webhooks": {
+      "get": {
+        "operationId": "OpsController_listWebhooks",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "state",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "pending",
+                "processed",
+                "dead"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Provider webhooks about this marketplace's orders, withdrawals and refunds, newest first",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/webhooks/{webhookId}/replay": {
+      "post": {
+        "operationId": "OpsController_replayWebhook",
+        "parameters": [
+          {
+            "name": "webhookId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookEventResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Retry a webhook the worker gave up on, once the cause is fixed. Audited.",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
     "/v1/ops/audit": {
       "get": {
         "operationId": "OpsController_auditTrail",
@@ -3352,6 +3437,97 @@
             "example": "Checked against the delivery log"
           }
         }
+      },
+      "WebhookEventResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "1042"
+          },
+          "provider": {
+            "type": "string",
+            "example": "paystack"
+          },
+          "type": {
+            "type": "string",
+            "example": "transfer.success",
+            "description": "The provider's own name for the event"
+          },
+          "subjectKind": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "charge",
+              "transfer",
+              "refund"
+            ],
+            "description": "What it is about; null for events we ignore"
+          },
+          "subjectReference": {
+            "type": "string",
+            "nullable": true,
+            "description": "Charge reference, withdrawal id or provider refund id"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "processed",
+              "dead"
+            ]
+          },
+          "attempts": {
+            "type": "number",
+            "description": "Attempts since it was received or last replayed"
+          },
+          "lastError": {
+            "type": "string",
+            "nullable": true
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "processedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "deadAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When we gave up on it"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "type",
+          "subjectKind",
+          "subjectReference",
+          "state",
+          "attempts",
+          "lastError",
+          "receivedAt",
+          "processedAt",
+          "deadAt"
+        ]
+      },
+      "WebhookListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WebhookEventResponse"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
       },
       "AuditEventResponse": {
         "type": "object",

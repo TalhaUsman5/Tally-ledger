@@ -17,6 +17,7 @@ import { VendorsService } from '../marketplace/vendors.service.js';
 import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ReconService } from '../recon/recon.service.js';
+import { type WebhookEventRow, type WebhookState, WebhooksService } from '../webhooks/webhooks.service.js';
 import { CloseBooksDto, ConvertDto, CreateAdjustmentDto, CreateQuoteDto, CreateWithdrawalDto, DecisionDto, MarkReadDto, RegisterDeviceDto } from './dto.js';
 import {
   ActivityPageResponse,
@@ -35,6 +36,8 @@ import {
   ApprovalResponse,
   AuditHeadResponse,
   AuditPageResponse,
+  WebhookEventResponse,
+  WebhookListResponse,
   WithdrawalListResponse,
   WithdrawalResponse,
 } from './responses.js';
@@ -192,7 +195,11 @@ export class MeController {
   }
 }
 
-/** Marketplace staff. Read-only: money moves only through the flows above. */
+/**
+ * Marketplace staff. Money still moves only through the flows above: what staff
+ * can start here (an adjustment, a replayed webhook) goes through the same
+ * checks, approvals and audit trail.
+ */
 @ApiTags('ops (staff)')
 @ApiBearerAuth()
 @Access('ops', 'admin')
@@ -205,6 +212,7 @@ export class OpsController {
     @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(BooksService) private readonly booksService: BooksService,
+    @Inject(WebhooksService) private readonly webhooks: WebhooksService,
   ) {}
 
   @Post('adjustments')
@@ -242,6 +250,28 @@ export class OpsController {
   @ApiOkResponse({ type: ApprovalResponse })
   async reject(@CurrentUser() me: UserPrincipal, @Param('approvalId', new ParseUUIDPipe()) id: string, @Body() body: DecisionDto): Promise<ApprovalResponse> {
     return approvalView(await this.approvals.reject(me.tenant, me.userId, id, body?.note));
+  }
+
+  @Get('webhooks')
+  @ApiOperation({ summary: "Provider webhooks about this marketplace's orders, withdrawals and refunds, newest first" })
+  @ApiQuery({ name: 'state', required: false, enum: ['pending', 'processed', 'dead'] })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: WebhookListResponse })
+  async listWebhooks(
+    @CurrentTenant() tenant: Tenant,
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
+    @Query('state') state?: string,
+  ): Promise<WebhookListResponse> {
+    if (state !== undefined && !['pending', 'processed', 'dead'].includes(state)) throw Errors.validation('Unknown state');
+    return { data: (await this.webhooks.list(tenant.id, { state: state as WebhookState | undefined, limit })).map(webhookView) };
+  }
+
+  @Post('webhooks/:webhookId/replay')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Retry a webhook the worker gave up on, once the cause is fixed. Audited.' })
+  @ApiOkResponse({ type: WebhookEventResponse })
+  async replayWebhook(@CurrentUser() me: UserPrincipal, @Param('webhookId') id: string): Promise<WebhookEventResponse> {
+    return webhookView(await this.webhooks.replay(me.tenant.id, me.userId, id));
   }
 
   @Get('audit')
@@ -329,4 +359,20 @@ export class OpsController {
     );
     return { data: rows.map(withdrawalView) };
   }
+}
+
+function webhookView(r: WebhookEventRow): WebhookEventResponse {
+  return {
+    id: r.id.toString(),
+    provider: r.provider,
+    type: r.event_type,
+    subjectKind: r.subject_kind,
+    subjectReference: r.subject_ref,
+    state: r.dead_at ? 'dead' : r.processed_at ? 'processed' : 'pending',
+    attempts: r.attempts,
+    lastError: r.last_error,
+    receivedAt: r.received_at.toISOString(),
+    processedAt: r.processed_at?.toISOString() ?? null,
+    deadAt: r.dead_at?.toISOString() ?? null,
+  };
 }

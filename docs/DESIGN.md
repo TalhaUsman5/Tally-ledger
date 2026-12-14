@@ -413,3 +413,46 @@ A tenant's staff close the books through a month end (`POST /v1/ops/books/close`
 - Closing is audited (`books.closed`). The demo tenant can't close (`sandbox_signups`):
   sandbox stores are created with months of back-dated history.
 
+## 23. Payment provider interface and the webhook inbox
+
+[`src/payments/provider.ts`](../src/payments/provider.ts),
+[`src/payments/paystack.ts`](../src/payments/paystack.ts),
+[`src/webhooks/webhooks.service.ts`](../src/webhooks/webhooks.service.ts),
+[`migrations/009_webhook_inbox.sql`](../migrations/009_webhook_inbox.sql).
+
+**One interface, in our terms.** `PaymentProvider` is what the marketplace needs from a
+payment provider: charges, transfers, refunds and webhook parsing. Statuses come back
+normalised (`succeeded`, `failed`, `reversed`, `processed`, or `pending` for anything
+else), so the services never compare a provider's own words. The Paystack adapter owns the
+translation, and maps statuses it doesn't recognise to `pending`, which means "ask again
+later", never a guess. The fake stores Paystack's raw words and translates them with the
+adapter's functions, so the tests exercise the translation. The bank-name check,
+settlement reconciliation and chargebacks will add methods here, not new clients.
+
+**Webhooks are parsed by the adapter.** `POST /webhooks/:provider` hands the raw body to
+the adapter, which checks the signature and returns a `ProviderEvent`: a dedupe key and
+what it's about (a charge, transfer or refund, and its reference), or nothing for events
+we ignore. The inbox stores that, so the worker dispatches on our own subject kinds, not
+Paystack's event names. Adding a provider means an adapter and a route parameter, not
+changes to the worker.
+
+**Dead letters.** Failures back off exponentially (2^attempts seconds, capped at an hour).
+After 12 attempts the event is marked dead, which the worker skips. At the same time:
+
+- an alert fires (`webhook_dead_letter`),
+- a reconciliation exception opens, and the `webhook_inbox` check fails until it's dealt
+  with,
+- the event records the tenant its order, withdrawal or refund belongs to.
+
+Staff see their own marketplace's events (`GET /v1/ops/webhooks?state=dead`, through
+row-level security) and replay one once the cause is fixed
+(`POST /v1/ops/webhooks/:id/replay`). Replay is safe because every handler re-verifies
+with the provider and is idempotent; it's audited (`webhook.replayed`) and resolves the
+exception. Events whose subject doesn't exist (an unknown reference) have no tenant: only
+the alert and the platform's own logs see those.
+
+**Still Paystack-shaped, deliberately.** Column names such as `orders.paystack_reference`
+and the `system:paystack:*` accounts stay: they're facts about where the money is. A second
+provider would add a `provider` column to orders and withdrawals and one balance account
+per provider; the services wouldn't change.
+

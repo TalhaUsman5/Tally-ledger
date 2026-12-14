@@ -44,7 +44,7 @@ module.exports = {
     allowed('demo', 'common', 'db', 'config', 'ledger'),
     allowed('auth', 'common', 'db', 'config', 'demo', 'audit'),
     allowed('marketplace', 'common', 'db', 'config', 'ledger', 'payments', 'recon', 'notifications', 'audit'),
-    allowed('webhooks', 'common', 'db', 'config', 'ledger', 'payments', 'marketplace'),
+    allowed('webhooks', 'common', 'db', 'config', 'ledger', 'payments', 'marketplace', 'recon', 'audit'),
     allowed('jobs', 'common', 'db', 'config', 'ledger', 'payments', 'marketplace', 'notifications', 'webhooks', 'recon', 'audit'),
     {
       name: 'no-test-or-script-code-in-src',

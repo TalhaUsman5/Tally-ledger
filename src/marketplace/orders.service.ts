@@ -12,12 +12,7 @@ import {
 } from '../ledger/accounts.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
 import type { PostingLine } from '../ledger/ledger.types.js';
-import {
-  PAYSTACK_CLIENT,
-  type PaystackClient,
-  ProviderRejectedError,
-  ProviderUnavailableError,
-} from '../payments/paystack.types.js';
+import { PAYMENT_PROVIDER, type PaymentProvider, ProviderRejectedError, ProviderUnavailableError } from '../payments/provider.js';
 import { recordReconException } from '../recon/exceptions.js';
 import type { OrderRow, PayoutHoldRow } from './rows.js';
 import { VendorsService } from './vendors.service.js';
@@ -39,7 +34,7 @@ export class OrdersService {
     @Inject(LedgerService) private readonly ledger: LedgerService,
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(VendorsService) private readonly vendors: VendorsService,
-    @Inject(PAYSTACK_CLIENT) private readonly paystack: PaystackClient,
+    @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
   ) {}
 
   async create(
@@ -66,7 +61,7 @@ export class OrdersService {
     // a database transaction. On failure the client retries with the same key.
     if (order.status === 'awaiting_payment' && !order.authorization_url) {
       try {
-        const init = await this.paystack.initializeTransaction({
+        const init = await this.provider.initializeCharge({
           email: order.buyer_email,
           amount: order.amount,
           currency: order.currency,
@@ -96,11 +91,11 @@ export class OrdersService {
   }
 
   /**
-   * Called by the webhook worker for charge.success. The webhook body is a hint;
-   * the money only moves after Paystack's verify endpoint confirms the charge
-   * and its amount and currency match the order.
+   * Called by the webhook worker when the provider reports on a charge. The
+   * webhook is a hint; the money only moves after the provider's verify
+   * endpoint confirms the charge and its amount and currency match the order.
    */
-  async handleChargeSuccess(reference: string): Promise<void> {
+  async syncCharge(reference: string): Promise<void> {
     const order = await this.db.sql.maybeOne<OrderRow>(`SELECT * FROM orders WHERE paystack_reference = $1`, [reference]);
     if (!order) {
       await recordReconException(this.db.sql, { tenantId: null, kind: 'unknown_charge_reference', reference });
@@ -108,10 +103,11 @@ export class OrdersService {
     }
     if (order.status !== 'awaiting_payment') return; // already credited
 
-    const charge = await this.paystack.verifyTransaction(reference);
-    if (!charge || charge.status !== 'success') {
-      // Webhook says success, provider disagrees (or doesn't know yet): retry later.
-      throw new Error(`charge ${reference} not verified (status: ${charge?.status ?? 'not found'})`);
+    const charge = await this.provider.verifyCharge(reference);
+    if (charge?.state === 'failed') return; // nothing to credit; the order stays awaiting payment
+    if (!charge || charge.state !== 'succeeded') {
+      // The webhook says paid, the provider disagrees or doesn't know yet: retry later.
+      throw new Error(`charge ${reference} not verified (status: ${charge?.providerStatus ?? 'not found'})`);
     }
     if (charge.amount !== order.amount || charge.currency !== order.currency) {
       await recordReconException(this.db.sql, {

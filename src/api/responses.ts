@@ -251,6 +251,25 @@ export class AuditEventResponse {
   @ApiProperty({ description: 'sha256(previous hash ‖ this event), hex' }) hash!: string;
 }
 
+export class WebhookEventResponse {
+  @ApiProperty({ type: String, example: '1042' }) id!: string;
+  @ApiProperty({ example: 'paystack' }) provider!: string;
+  @ApiProperty({ example: 'transfer.success', description: "The provider's own name for the event" }) type!: string;
+  @ApiProperty({ type: String, nullable: true, enum: ['charge', 'transfer', 'refund'], description: 'What it is about; null for events we ignore' })
+  subjectKind!: 'charge' | 'transfer' | 'refund' | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Charge reference, withdrawal id or provider refund id' }) subjectReference!: string | null;
+  @ApiProperty({ enum: ['pending', 'processed', 'dead'] }) state!: 'pending' | 'processed' | 'dead';
+  @ApiProperty({ description: 'Attempts since it was received or last replayed' }) attempts!: number;
+  @ApiProperty({ type: String, nullable: true }) lastError!: string | null;
+  @ApiProperty(ISO) receivedAt!: string;
+  @ApiProperty(NULLABLE_ISO) processedAt!: string | null;
+  @ApiProperty({ ...NULLABLE_ISO, description: 'When we gave up on it' }) deadAt!: string | null;
+}
+
+export class WebhookListResponse {
+  @ApiProperty({ type: [WebhookEventResponse] }) data!: WebhookEventResponse[];
+}
+
 export class AuditPageResponse {
   @ApiProperty({ type: [AuditEventResponse] }) data!: AuditEventResponse[];
   @ApiProperty({ type: String, nullable: true }) nextCursor!: string | null;
