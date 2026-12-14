@@ -84,7 +84,15 @@ jobs:
       - run: npm ci
       - run: npx expo lint
       - run: npx tsc --noEmit
+      # Doctor's project checks block a bad change. Its "are these the newest
+      # patch versions for this SDK" check is left to the step below: Expo
+      # publishes patches all the time, and that alone shouldn't fail the build.
       - run: npx expo-doctor
+        env:
+          EXPO_DOCTOR_SKIP_DEPENDENCY_VERSION_CHECK: 1
+      - name: Expo package versions (warning only; fix with npx expo install --fix)
+        continue-on-error: true
+        run: npx expo install --check
 
   docker:
     name: Docker images build
