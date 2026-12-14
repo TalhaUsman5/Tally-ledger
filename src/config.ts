@@ -22,6 +22,13 @@ export interface AppConfig {
   googleClientSecret: string | undefined;
   /** Cap on self-serve sandbox stores per tenant (Google sign-in, demo only). */
   sandboxStoreLimit: number;
+  /** json in production (one object per line, for a log pipeline), pretty elsewhere. */
+  logFormat: 'json' | 'pretty';
+  logLevel: 'info' | 'debug';
+  /** How often the jobs reconcile every tenant's books; 0 turns it off. */
+  reconIntervalMinutes: number;
+  /** Where alerts are posted (Slack-style incoming webhook); unset, they are only logged. */
+  alertWebhookUrl: string | undefined;
 }
 
 /** Dev-only signing secret. Production refuses to start without JWT_SECRET. */
@@ -101,6 +108,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     googleClientId: env.GOOGLE_CLIENT_ID?.trim() || undefined,
     googleClientSecret: env.GOOGLE_CLIENT_SECRET?.trim() || undefined,
     sandboxStoreLimit: Number(env.SANDBOX_STORE_LIMIT ?? 200),
+    logFormat: (env.LOG_FORMAT ?? (production ? 'json' : 'pretty')) === 'json' ? 'json' : 'pretty',
+    logLevel: env.LOG_LEVEL === 'debug' ? 'debug' : 'info',
+    reconIntervalMinutes: Number(env.RECON_INTERVAL_MINUTES ?? 360),
+    alertWebhookUrl: connectionUrl('ALERT_WEBHOOK_URL', env.ALERT_WEBHOOK_URL, ['https', 'http']),
   };
 }
 

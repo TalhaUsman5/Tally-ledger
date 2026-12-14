@@ -34,7 +34,8 @@ function friendly(err: ApiError): string {
     case 'amount_too_small':
       return 'That amount is too small to convert.';
     default:
-      return err.message;
+      // Unexpected failures carry the request id, so a report leads straight to the logs.
+      return err.status >= 500 && err.requestId ? `${err.message} (ref ${err.requestId})` : err.message;
   }
 }
 

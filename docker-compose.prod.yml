@@ -76,7 +76,7 @@ services:
   # are safe because every job claims its work with SKIP LOCKED or a lease.
   worker:
     build: .
-    command: ["node", "dist/worker.js"]
+    command: ["node", "--import", "./dist/telemetry.js", "dist/worker.js"]
     environment: *api-env
     depends_on:
       migrate: { condition: service_completed_successfully }

@@ -10,6 +10,7 @@ import { OrdersController, VendorsController } from './api/marketplace.controlle
 import { AllExceptionsFilter } from './common/errors.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { Public } from './common/http.js';
+import { requestContext } from './common/request-context.js';
 import { AuthService } from './auth/auth.service.js';
 import { GOOGLE_OIDC, GoogleOidc } from './auth/google.js';
 import { SandboxService } from './demo/sandbox.service.js';
@@ -20,7 +21,6 @@ import { CoreModule } from './core.module.js';
 import { IdempotencyInterceptor } from './idempotency/idempotency.interceptor.js';
 import { FxService } from './marketplace/fx.service.js';
 import { PortalService } from './marketplace/portal.service.js';
-import { ReconService } from './recon/recon.service.js';
 import { WebhooksController } from './webhooks/webhooks.controller.js';
 import { WorkModule } from './work.module.js';
 
@@ -72,7 +72,6 @@ class HealthController {
   providers: [
     FxService,
     PortalService,
-    ReconService,
     AuthService,
     SandboxService,
     {
@@ -91,6 +90,7 @@ export class AppModule {}
 
 /** Shared by main.ts and the e2e tests so both run the same pipeline. */
 export function configureApp(app: INestApplication): void {
+  app.use(requestContext);
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.enableShutdownHooks();
   // Behind a load balancer, req.ip (used for login rate limits) must come from
@@ -98,7 +98,7 @@ export function configureApp(app: INestApplication): void {
   const config = app.get<AppConfig>(CONFIG);
   const trustProxy = config.trustProxy;
   if (config.corsOrigins.length) {
-    app.enableCors({ origin: config.corsOrigins, allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'], exposedHeaders: ['Idempotent-Replayed', 'Retry-After'] });
+    app.enableCors({ origin: config.corsOrigins, allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-Request-Id'], exposedHeaders: ['Idempotent-Replayed', 'Retry-After', 'X-Request-Id'] });
   }
   if (trustProxy) (app.getHttpAdapter().getInstance() as { set(k: string, v: unknown): void }).set('trust proxy', trustProxy);
   SwaggerModule.setup('docs', app, () => openApiDocument(app));

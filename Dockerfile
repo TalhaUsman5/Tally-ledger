@@ -35,4 +35,5 @@ EXPOSE 3000
 # stop routing here when Postgres is unreachable, not restart the container.
 HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
-CMD ["node", "dist/main.js"]
+# telemetry.js turns on OpenTelemetry tracing when OTEL_* variables configure an exporter.
+CMD ["node", "--import", "./dist/telemetry.js", "dist/main.js"]

@@ -21,6 +21,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** The X-Request-Id this call sent: the API logs it on every line about the request. */
+    readonly requestId?: string,
   ) {
     super(message);
   }
@@ -36,7 +38,9 @@ export async function request<T>(
   idempotencyKey?: string,
   extraHeaders?: Record<string, string>,
 ): Promise<T> {
-  const headers: Record<string, string> = { ...extraHeaders };
+  // Short enough to read out to support, and the key to the API's logs for this call.
+  const requestId = `w${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
+  const headers: Record<string, string> = { 'X-Request-Id': requestId, ...extraHeaders };
   if (cred.kind === 'vendor') headers.Authorization = `Bearer ${await accessToken()}`;
   if (cred.kind === 'marketplace') headers.Authorization = `Bearer ${KEY}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -64,7 +68,7 @@ export async function request<T>(
   // itself ended (signed out elsewhere, account disabled, token reuse).
   if (res.status === 401 && cred.kind === 'vendor') redirect('/welcome?ended=1');
   if (!res.ok) {
-    throw new ApiError(res.status, json?.error?.code ?? 'error', json?.error?.message ?? `HTTP ${res.status}`);
+    throw new ApiError(res.status, json?.error?.code ?? 'error', json?.error?.message ?? `HTTP ${res.status}`, requestId);
   }
   return json as T;
 }

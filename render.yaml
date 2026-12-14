@@ -41,6 +41,14 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_SECRET
         sync: false
+      # Optional: where alerts go (reconciliation breaks); a Slack-style incoming webhook.
+      - key: ALERT_WEBHOOK_URL
+        sync: false
+      # Optional tracing: e.g. Honeycomb's OTLP endpoint, with its API key in the headers.
+      - key: OTEL_EXPORTER_OTLP_ENDPOINT
+        sync: false
+      - key: OTEL_EXPORTER_OTLP_HEADERS
+        sync: false
       # Background jobs run inside this service: Render's free plan has no background
       # workers. On a paid plan, set JOBS_ENABLED=false here and add a worker service
       # (type: worker) with the same image, dockerCommand: node dist/worker.js, and

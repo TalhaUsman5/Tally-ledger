@@ -177,7 +177,9 @@ JWT_SECRET=$(openssl rand -hex 32) LEDGER_API_KEY=sk_dev_marketplace_demo \
 docker compose -f docker-compose.prod.yml --profile demo run --rm seed   # optional demo data
 ```
 
-Production refuses to start without a 32+ character `JWT_SECRET`, and refuses the fake Paystack (whose `/dev` endpoints mark charges as paid) unless `ALLOW_FAKE_PAYSTACK=true` is set for a demo. Point the load balancer's health check at `/health/ready`. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the API tests against real Postgres and Redis services, lints and builds the web and mobile apps, and builds both images.
+Production refuses to start without a 32+ character `JWT_SECRET`, and refuses the fake Paystack (whose `/dev` endpoints mark charges as paid) unless `ALLOW_FAKE_PAYSTACK=true` is set for a demo. Point the load balancer's health check at `/health/ready`.
+
+**Observability.** Every request gets an `X-Request-Id` (the caller's, if it sent a sane one; the web app always does and shows it on unexpected errors as "ref …"), and every log line carries the request id or the job run it was written under. Production logs are JSON lines (`LOG_FORMAT`). Setting the standard `OTEL_*` variables (e.g. `OTEL_EXPORTER_OTLP_ENDPOINT`) turns on OpenTelemetry tracing: incoming requests, Nest handlers, outgoing Paystack calls, every Postgres query (SQL with placeholders, never values) and Redis command, and each background job run; log lines then carry the trace id too. The jobs reconcile every tenant's books every `RECON_INTERVAL_MINUTES` (6 hours by default) and raise an alert when a tenant's books stop agreeing and when they agree again: an error log line with `alert=true`, and a post to `ALERT_WEBHOOK_URL` if set. The worker serves `/health` with each job's last run and last error. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the API tests against real Postgres and Redis services, lints and builds the web and mobile apps, and builds both images.
 
 ## Deploy for free
 

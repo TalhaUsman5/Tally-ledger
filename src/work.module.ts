@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { Alerts, ALERTS } from './common/alerts.js';
 import { type AppConfig, CONFIG } from './config.js';
 import { CoreModule } from './core.module.js';
 import { JobsService } from './jobs/jobs.service.js';
@@ -9,6 +10,7 @@ import { VendorsService } from './marketplace/vendors.service.js';
 import { WithdrawalsService } from './marketplace/withdrawals.service.js';
 import { NotificationsService } from './notifications/notifications.service.js';
 import { ExpoPushClient, FakePushClient, PUSH_CLIENT } from './notifications/push.client.js';
+import { ReconService } from './recon/recon.service.js';
 import { WebhooksService } from './webhooks/webhooks.service.js';
 
 const services = [
@@ -19,11 +21,13 @@ const services = [
   WithdrawalsService,
   WebhooksService,
   NotificationsService,
+  ReconService,
   JobsService,
 ];
 
 /**
- * The services that move money in the background, and the jobs that drive them.
+ * The services that move money in the background, the jobs that drive them, and
+ * the scheduled reconciliation that checks the result.
  * Both processes load it: the API (main.ts, through AppModule) and the worker
  * (worker.ts, through WorkerModule), so a job runs the same code wherever it runs.
  */
@@ -36,7 +40,8 @@ const services = [
       inject: [CONFIG],
       useFactory: (c: AppConfig) => (c.pushMode === 'fake' ? new FakePushClient() : new ExpoPushClient(c.expoAccessToken)),
     },
+    { provide: ALERTS, inject: [CONFIG], useFactory: (c: AppConfig) => new Alerts(c.alertWebhookUrl) },
   ],
-  exports: [...services, PUSH_CLIENT],
+  exports: [...services, PUSH_CLIENT, ALERTS],
 })
 export class WorkModule {}

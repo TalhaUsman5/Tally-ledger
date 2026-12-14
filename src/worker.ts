@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { createServer } from 'node:http';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { AppLogger } from './common/logger.js';
 import { loadConfig } from './config.js';
 import { JobsService } from './jobs/jobs.service.js';
 import { WorkerModule } from './worker.module.js';
@@ -15,7 +16,7 @@ import { WorkerModule } from './worker.module.js';
  */
 async function bootstrap() {
   const config = loadConfig();
-  const app = await NestFactory.createApplicationContext(WorkerModule);
+  const app = await NestFactory.createApplicationContext(WorkerModule, { logger: new AppLogger({ format: config.logFormat, level: config.logLevel }) });
   app.enableShutdownHooks();
   const jobs = app.get(JobsService);
   jobs.start();

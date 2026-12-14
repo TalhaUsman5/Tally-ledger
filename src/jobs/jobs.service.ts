@@ -1,10 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
+import { SpanStatusCode, trace } from '@opentelemetry/api';
+import { type Alerts, ALERTS } from '../common/alerts.js';
+import { runWithContext } from '../common/context.js';
 import { type AppConfig, CONFIG } from '../config.js';
 import { Database } from '../db/database.js';
 import { PayoutsService } from '../marketplace/payouts.service.js';
 import { RefundsService } from '../marketplace/refunds.service.js';
 import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import { NotificationsService, type OutboxRow } from '../notifications/notifications.service.js';
+import { ReconService } from '../recon/recon.service.js';
 import { WebhooksService } from '../webhooks/webhooks.service.js';
 
 export interface JobStatus {
@@ -29,6 +34,9 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   private readonly timers: NodeJS.Timeout[] = [];
   private readonly running = new Set<string>();
   private readonly statuses = new Map<string, JobStatus>();
+  private readonly tracer = trace.getTracer('ledger-jobs');
+  /** Tenants whose books failed the last reconciliation, so each failure alerts once. */
+  private readonly unreconciled = new Set<string>();
 
   constructor(
     @Inject(CONFIG) private readonly config: AppConfig,
@@ -38,6 +46,8 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     @Inject(WithdrawalsService) private readonly withdrawals: WithdrawalsService,
     @Inject(RefundsService) private readonly refunds: RefundsService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
+    @Inject(ReconService) private readonly recon: ReconService,
+    @Inject(ALERTS) private readonly alerts: Alerts,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -54,6 +64,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     this.every('refunds', 30_000, () => this.refunds.resolveStale());
     this.every('push', 2_000, () => this.notifications.sendPending());
     this.every('push-receipts', 5 * 60_000, () => this.notifications.checkReceipts());
+    if (this.config.reconIntervalMinutes > 0) this.every('reconcile', this.config.reconIntervalMinutes * 60_000, () => this.reconcile());
     this.logger.log('background jobs started');
   }
 
@@ -102,6 +113,38 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     });
   }
 
+  /**
+   * Reconciles every tenant's books (or the given ones) and raises an alert when
+   * a tenant's books stop agreeing, and again when they agree once more. Logged
+   * on every failing run; alerted only on the change, so a standing break pages
+   * once instead of every few hours.
+   */
+  async reconcile(opts: { tenantIds?: string[] } = {}): Promise<{ checked: number; failing: string[] }> {
+    const tenantIds =
+      opts.tenantIds ?? (await this.db.sql.many<{ id: string }>(`SELECT id FROM tenants ORDER BY created_at`)).map((t) => t.id);
+    const failing: string[] = [];
+    for (const tenantId of tenantIds) {
+      const report = await this.recon.run(tenantId);
+      const broken = report.checks.filter((c) => !c.ok);
+      if (broken.length) {
+        failing.push(tenantId);
+        this.logger.error({ msg: 'reconciliation failed', tenantId, checks: broken.map((c) => c.name), breaks: broken.reduce((n, c) => n + c.breaks.length, 0) });
+        if (!this.unreconciled.has(tenantId)) {
+          this.unreconciled.add(tenantId);
+          await this.alerts.send({
+            name: 'reconciliation_failed',
+            severity: 'critical',
+            summary: `Reconciliation failed for tenant ${tenantId}: ${broken.map((c) => c.name).join(', ')}`,
+            details: { tenantId, checks: broken.map((c) => ({ name: c.name, breaks: c.breaks.length })) },
+          });
+        }
+      } else if (this.unreconciled.delete(tenantId)) {
+        await this.alerts.send({ name: 'reconciliation_failed', severity: 'resolved', summary: `Reconciliation passes again for tenant ${tenantId}`, details: { tenantId } });
+      }
+    }
+    return { checked: tenantIds.length, failing };
+  }
+
   private every(name: string, ms: number, job: () => Promise<unknown>): void {
     const status: JobStatus = { everyMs: ms, lastStartedAt: null, lastSucceededAt: null, lastFailedAt: null, lastError: null };
     this.statuses.set(name, status);
@@ -110,16 +153,25 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
         if (this.running.has(name)) return; // never overlap with ourselves
         this.running.add(name);
         status.lastStartedAt = new Date().toISOString();
-        job()
-          .then(() => {
-            status.lastSucceededAt = new Date().toISOString();
-          })
-          .catch((err: Error) => {
-            status.lastFailedAt = new Date().toISOString();
-            status.lastError = err.message;
-            this.logger.error(`job ${name} failed: ${err.message}`);
-          })
-          .finally(() => this.running.delete(name));
+        // Each run gets an id on its log lines and its own trace (a root span with
+        // the run's SQL and Paystack calls under it, when tracing is on).
+        void runWithContext({ job: name, runId: randomUUID() }, () =>
+          this.tracer.startActiveSpan(`job ${name}`, async (span) => {
+            try {
+              await job();
+              status.lastSucceededAt = new Date().toISOString();
+            } catch (err) {
+              status.lastFailedAt = new Date().toISOString();
+              status.lastError = (err as Error).message;
+              span.recordException(err as Error);
+              span.setStatus({ code: SpanStatusCode.ERROR, message: (err as Error).message });
+              this.logger.error({ msg: `job ${name} failed: ${(err as Error).message}`, stack: (err as Error).stack });
+            } finally {
+              span.end();
+              this.running.delete(name);
+            }
+          }),
+        );
       }, ms),
     );
   }

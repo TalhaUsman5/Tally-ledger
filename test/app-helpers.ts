@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule, configureApp } from '../src/app.module.js';
 import { GOOGLE_OIDC, type GoogleOidc } from '../src/auth/google.js';
+import { type Alerts, ALERTS } from '../src/common/alerts.js';
 import { type AppConfig, CONFIG, loadConfig } from '../src/config.js';
 import { Database } from '../src/db/database.js';
 import { JobsService } from '../src/jobs/jobs.service.js';
@@ -21,12 +22,13 @@ export interface TestApp {
   close(): Promise<void>;
 }
 
-export async function createTestApp(opts: { google?: GoogleOidc; config?: Partial<AppConfig> } = {}): Promise<TestApp> {
+export async function createTestApp(opts: { google?: GoogleOidc; config?: Partial<AppConfig>; alerts?: Pick<Alerts, 'send'> } = {}): Promise<TestApp> {
   const fake = new FakePaystackClient();
   let builder = Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(PAYSTACK_CLIENT)
     .useValue(fake);
   if (opts.google) builder = builder.overrideProvider(GOOGLE_OIDC).useValue(opts.google);
+  if (opts.alerts) builder = builder.overrideProvider(ALERTS).useValue(opts.alerts);
   if (opts.config) builder = builder.overrideProvider(CONFIG).useValue({ ...loadConfig(), ...opts.config });
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication({ rawBody: true, logger: ['error'] });
