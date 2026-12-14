@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
 import type { components } from './api-schema.gen';
 import { accessToken } from './session';
 
@@ -38,6 +39,10 @@ export async function request<T>(
   idempotencyKey?: string,
   extraHeaders?: Record<string, string>,
 ): Promise<T> {
+  // Every API call belongs to a live request, never to a prerendered page: the
+  // answers are per-vendor and change by the second. Saying so before the
+  // random request id keeps Next.js from prerendering (and failing the build).
+  await connection();
   // Short enough to read out to support, and the key to the API's logs for this call.
   const requestId = `w${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`;
   const headers: Record<string, string> = { 'X-Request-Id': requestId, ...extraHeaders };
