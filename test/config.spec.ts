@@ -52,3 +52,14 @@ describe('redisTls', () => {
     expect(redisTls('redis://localhost:6380/0')).toEqual({ upgraded: false });
   });
 });
+
+describe('TRUST_PROXY', () => {
+  it('is a hop count when numeric: Express reads the string "1" as an address', () => {
+    const at = (TRUST_PROXY?: string) => loadConfig({ TRUST_PROXY } as NodeJS.ProcessEnv).trustProxy;
+    expect(at('1')).toBe(1);
+    expect(at(' 2 ')).toBe(2);
+    expect(at('loopback')).toBe('loopback');
+    expect(at('')).toBeUndefined();
+    expect(at()).toBeUndefined();
+  });
+});

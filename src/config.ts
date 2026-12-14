@@ -14,7 +14,12 @@ export interface AppConfig {
   redisUrl: string;
   pushMode: 'fake' | 'expo';
   expoAccessToken: string | undefined;
-  trustProxy: string | undefined;
+  /**
+   * Express's "trust proxy": a hop count (a number), or addresses/subnets such as
+   * loopback. Env values are strings, and Express reads the string "1" as an
+   * address, not one hop, which would make every client look like the proxy.
+   */
+  trustProxy: number | string | undefined;
   /** Browser origins allowed to call the API (native apps don't need CORS). */
   corsOrigins: string[];
   /** Google OAuth client; Google sign-in is off unless both are set. */
@@ -100,7 +105,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     redisUrl: connectionUrl('REDIS_URL', env.REDIS_URL, ['redis', 'rediss']) ?? 'redis://localhost:6380/0',
     pushMode,
     expoAccessToken: env.EXPO_ACCESS_TOKEN || undefined,
-    trustProxy: env.TRUST_PROXY || undefined,
+    trustProxy: trustProxySetting(env.TRUST_PROXY),
     corsOrigins: (env.CORS_ORIGINS ?? (production ? '' : 'http://localhost:8081'))
       .split(',')
       .map((o) => o.trim())
@@ -113,6 +118,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     reconIntervalMinutes: Number(env.RECON_INTERVAL_MINUTES ?? 360),
     alertWebhookUrl: connectionUrl('ALERT_WEBHOOK_URL', env.ALERT_WEBHOOK_URL, ['https', 'http']),
   };
+}
+
+function trustProxySetting(raw: string | undefined): number | string | undefined {
+  const value = raw?.trim();
+  if (!value) return undefined;
+  return /^\d+$/.test(value) ? Number(value) : value;
 }
 
 /** The direct (unpooled) connection for migrations, falling back to the app's own. */
