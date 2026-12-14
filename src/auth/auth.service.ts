@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { AuditService } from '../audit/audit.service.js';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { jwtVerify, SignJWT } from 'jose';
 import { AppError, Errors } from '../common/errors.js';
@@ -78,6 +79,7 @@ export class AuthService {
     @Inject(RateLimiter) private readonly limiter: RateLimiter,
     @Inject(SandboxService) private readonly sandbox: SandboxService,
     @Inject(GOOGLE_OIDC) private readonly google: GoogleOidc | null,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {
     this.key = new TextEncoder().encode(config.jwtSecret);
   }
@@ -93,11 +95,25 @@ export class AuthService {
       const vendor = await this.db.sql.maybeOne(`SELECT 1 FROM vendors WHERE tenant_id = $1 AND id = $2`, [tenantId, input.vendorId]);
       if (!vendor) throw Errors.notFound('Vendor');
     }
-    const row = await this.db.sql.maybeOne<{ id: string }>(
-      `INSERT INTO users (tenant_id, email, password_hash, role, vendor_id) VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (email) DO NOTHING RETURNING id`,
-      [tenantId, email, await hashPassword(input.password), input.role, input.vendorId ?? null],
-    );
+    const passwordHash = await hashPassword(input.password);
+    const row = await this.db.tx(async (sql) => {
+      const created = await sql.maybeOne<{ id: string }>(
+        `INSERT INTO users (tenant_id, email, password_hash, role, vendor_id) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (email) DO NOTHING RETURNING id`,
+        [tenantId, email, passwordHash, input.role, input.vendorId ?? null],
+      );
+      // Who was given which role (staff roles can request and approve adjustments).
+      if (created) {
+        await this.audit.record(sql, {
+          tenantId,
+          actor: 'service',
+          action: 'user.created',
+          target: { type: 'user', id: created.id },
+          details: { email, role: input.role, vendorId: input.vendorId ?? null },
+        });
+      }
+      return created;
+    });
     if (!row) throw new AppError(409, 'email_taken', 'A user with this email already exists');
     return { id: row.id, email, role: input.role, vendorId: input.vendorId ?? null };
   }

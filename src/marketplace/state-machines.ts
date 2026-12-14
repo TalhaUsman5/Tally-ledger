@@ -48,6 +48,17 @@ export const MACHINES = {
       reversed: [],
     },
   },
+  approval_request: {
+    initial: ['pending'],
+    next: {
+      // Approval executes the request in the same transaction; a request nobody
+      // decides within its window expires.
+      pending: ['approved', 'rejected', 'expired'],
+      approved: [],
+      rejected: [],
+      expired: [],
+    },
+  },
 } as const satisfies Record<string, { initial: readonly string[]; next: Record<string, readonly string[]> }>;
 
 export type Entity = keyof typeof MACHINES;

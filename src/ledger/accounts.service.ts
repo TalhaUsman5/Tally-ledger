@@ -34,6 +34,8 @@ export const SystemAccounts = {
   refundsClearing: lazySystem('system:clearing:refunds', 'liability'),
   /** Equity: the platform's position in each currency from FX conversions. */
   fxTrading: lazySystem('system:fx_trading', 'equity'),
+  /** Expense: approved manual adjustments to vendor balances (goodwill credits, corrections). */
+  adjustments: lazySystem('system:adjustments', 'expense'),
 } satisfies Record<string, AccountSpec>;
 
 const guardedLiability = (code: string): AccountSpec => ({

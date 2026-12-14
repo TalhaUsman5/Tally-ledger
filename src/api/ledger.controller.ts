@@ -1,4 +1,5 @@
 import { Body, Controller, DefaultValuePipe, Get, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
 import { ApiBearerAuth, ApiBody, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ReconReportResponse } from './responses.js';
 import { Errors } from '../common/errors.js';
@@ -51,6 +52,7 @@ export class LedgerController {
     @Inject(LedgerService) private readonly ledger: LedgerService,
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(ReconService) private readonly recon: ReconService,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   @Post('accounts')
@@ -111,13 +113,23 @@ export class LedgerController {
         // Marketplace accounts only move through their own flows.
         if (!account.code.startsWith('ext:')) throw Errors.validation(`Account ${account.id} is not an ext: account`);
       }
-      return this.ledger.post(sql, {
+      const posted = await this.ledger.post(sql, {
         tenantId: tenant.id,
         idempotencyKey: `api:${key}`,
         kind: body.kind,
         metadata: body.metadata,
         lines: body.lines.map((l) => ({ accountId: l.accountId, amount: BigInt(l.amount) })),
       });
+      if (!posted.replayed) {
+        await this.audit.record(sql, {
+          tenantId: tenant.id,
+          actor: 'service',
+          action: 'journal.posted',
+          target: { type: 'journal', id: posted.journal.id },
+          details: { kind: body.kind, lines: body.lines },
+        });
+      }
+      return posted;
     }, { tenantId: tenant.id });
     return journalView(result.journal);
   }

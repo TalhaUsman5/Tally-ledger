@@ -705,6 +705,258 @@
         ]
       }
     },
+    "/v1/ops/adjustments": {
+      "post": {
+        "operationId": "OpsController_requestAdjustment",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per logical operation (a UUID). Retrying with the same key never repeats the effect.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAdjustmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ask for a manual change to a vendor's balance. Moves nothing until another staff member approves it.",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/approvals": {
+      "get": {
+        "operationId": "OpsController_listApprovals",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "pending",
+                "approved",
+                "rejected",
+                "expired"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/approvals/{approvalId}/approve": {
+      "post": {
+        "operationId": "OpsController_approve",
+        "parameters": [
+          {
+            "name": "approvalId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve and carry out a request. Not by the person who asked (four eyes).",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/approvals/{approvalId}/reject": {
+      "post": {
+        "operationId": "OpsController_reject",
+        "parameters": [
+          {
+            "name": "approvalId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject a request (or withdraw your own)",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/audit": {
+      "get": {
+        "operationId": "OpsController_auditTrail",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "before",
+            "required": false,
+            "in": "query",
+            "description": "seq cursor from the previous page",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPageResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The audit trail, newest first",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/audit/head": {
+      "get": {
+        "operationId": "OpsController_auditHead",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditHeadResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The latest audit event: record its hash elsewhere to anchor the chain",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
     "/v1/ops/reconciliation": {
       "get": {
         "operationId": "OpsController_reconciliation",
@@ -2816,6 +3068,270 @@
         "required": [
           "token",
           "platform"
+        ]
+      },
+      "CreateAdjustmentDto": {
+        "type": "object",
+        "properties": {
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "NGN",
+              "GHS",
+              "KES",
+              "ZAR",
+              "USD"
+            ],
+            "example": "NGN"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1050000",
+            "description": "Positive integer in minor units (kobo, cents), as a string so it never passes through a float."
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "credit",
+              "debit"
+            ],
+            "description": "credit raises the vendor's available balance; debit lowers it"
+          },
+          "memo": {
+            "type": "string",
+            "example": "Goodwill credit for order #1042 delivered late",
+            "description": "Why: kept with the request, the journal and the audit trail"
+          }
+        },
+        "required": [
+          "vendorId",
+          "currency",
+          "amount",
+          "direction",
+          "memo"
+        ]
+      },
+      "AdjustmentResponse": {
+        "type": "object",
+        "properties": {
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "credit",
+              "debit"
+            ]
+          }
+        },
+        "required": [
+          "vendorId",
+          "currency",
+          "amount",
+          "direction"
+        ]
+      },
+      "ApprovalResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "vendor_adjustment"
+            ]
+          },
+          "adjustment": {
+            "$ref": "#/components/schemas/AdjustmentResponse"
+          },
+          "memo": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "expired"
+            ]
+          },
+          "requestedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decidedBy": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "decisionNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "journalId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The posted adjustment, once approved"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "adjustment",
+          "memo",
+          "status",
+          "requestedBy",
+          "requestedAt",
+          "expiresAt",
+          "decidedBy",
+          "decidedAt",
+          "decisionNote",
+          "journalId"
+        ]
+      },
+      "ApprovalListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalResponse"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "DecisionDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "example": "Checked against the delivery log"
+          }
+        }
+      },
+      "AuditEventResponse": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "string",
+            "example": "42",
+            "description": "Position in this tenant's chain"
+          },
+          "actor": {
+            "type": "string",
+            "example": "user:6f1c…"
+          },
+          "action": {
+            "type": "string",
+            "example": "approval.approved"
+          },
+          "targetType": {
+            "type": "string",
+            "nullable": true
+          },
+          "targetId": {
+            "type": "string",
+            "nullable": true
+          },
+          "details": {
+            "type": "object"
+          },
+          "requestId": {
+            "type": "string",
+            "nullable": true
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "hash": {
+            "type": "string",
+            "description": "sha256(previous hash ‖ this event), hex"
+          }
+        },
+        "required": [
+          "seq",
+          "actor",
+          "action",
+          "targetType",
+          "targetId",
+          "details",
+          "requestId",
+          "at",
+          "hash"
+        ]
+      },
+      "AuditPageResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEventResponse"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "data",
+          "nextCursor"
+        ]
+      },
+      "AuditHeadResponse": {
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "string",
+            "nullable": true,
+            "example": "42"
+          },
+          "hash": {
+            "type": "string",
+            "nullable": true,
+            "description": "Record it outside the database to anchor the chain"
+          }
+        },
+        "required": [
+          "seq",
+          "hash"
         ]
       },
       "ReconCheckResponse": {

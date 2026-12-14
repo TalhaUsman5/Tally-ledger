@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
+import { AuditService } from './audit/audit.service.js';
 import { Alerts, ALERTS } from './common/alerts.js';
 import { type AppConfig, CONFIG } from './config.js';
 import { CoreModule } from './core.module.js';
 import { JobsService } from './jobs/jobs.service.js';
+import { ApprovalsService } from './marketplace/approvals.service.js';
 import { OrdersService } from './marketplace/orders.service.js';
 import { PayoutsService } from './marketplace/payouts.service.js';
 import { RefundsService } from './marketplace/refunds.service.js';
@@ -14,6 +16,8 @@ import { ReconService } from './recon/recon.service.js';
 import { WebhooksService } from './webhooks/webhooks.service.js';
 
 const services = [
+  AuditService,
+  ApprovalsService,
   VendorsService,
   OrdersService,
   RefundsService,

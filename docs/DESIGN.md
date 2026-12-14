@@ -351,3 +351,40 @@ another tenant's rows.
   in-region. Policies through a parent (postings → accounts) are semi-joins on primary keys.
 - One code change it forced: an account and its balance row used to be created in one
   statement (a CTE); a policy can't see rows its own statement inserted, so they are two.
+
+## 21. Audit trail and maker-checker
+
+[`migrations/007_audit_approvals.sql`](../migrations/007_audit_approvals.sql),
+[`src/audit/audit.service.ts`](../src/audit/audit.service.ts),
+[`src/marketplace/approvals.service.ts`](../src/marketplace/approvals.service.ts).
+
+**Audit trail.** Sensitive actions write an `audit_events` row in the same transaction as
+the action itself, so neither commits without the other: vendor and user creation (who got
+which role, where a vendor's money goes), withdrawal requests, manual journals through the
+ledger API, and every step of an approval. Each row records the actor (`user:<id>`,
+`service` for the tenant's API key, or `system`), the target, details, and the request id.
+
+The log is append-only (a trigger refuses UPDATE, DELETE and TRUNCATE) and hash-chained
+per tenant: a trigger numbers each event (`seq`) and sets
+`hash = sha256(prev_hash ‖ payload)`, holding a per-tenant advisory lock so two
+transactions can't both extend the chain from the same event. The payload is canonical
+(jsonb's sorted-key text, times in UTC), so the hash doesn't depend on session settings.
+
+What the chain adds over append-only: someone who can bypass the trigger (a superuser, a
+restored backup) and edits or deletes an event breaks every hash after it. The
+reconciliation check `audit_chain` recomputes the chain in one query (window functions:
+the link to the previous row, the row's own hash, gaps in `seq`), so the scheduled
+reconciliation alerts on tampering. Rewriting the entire chain consistently is still
+possible for someone with full access; recording `GET /v1/ops/audit/head` somewhere
+else (a ticket, an email, an external log) closes that.
+
+**Maker-checker.** A manual change to a vendor's balance (a goodwill credit, a correction)
+is a request, not an action: an ops user asks (`POST /v1/ops/adjustments`, with a memo), and
+a different ops or admin user approves (`POST /v1/ops/approvals/:id/approve`). Only the
+approval moves money, posting a `manual_adjustment` journal against `system:adjustments`
+in the same transaction as the status change and its audit event. Requests expire after
+24 hours (checked on approval and by a job). The rules live in Postgres as well: the
+`four_eyes` constraint refuses an approval by the requester, and the request's lifecycle is
+one of the state machines (§19). A debit the vendor can't cover fails on approval
+(insufficient funds) and leaves the request pending.
+

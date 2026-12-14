@@ -3,7 +3,7 @@ import { Errors } from '../common/errors.js';
 import { Database } from '../db/database.js';
 import type { Entity, TransitionRow } from './state-machines.js';
 
-const LABEL: Record<Entity, string> = { order: 'Order', payout_hold: 'Payout hold', refund: 'Refund', withdrawal: 'Withdrawal' };
+const LABEL: Record<Entity, string> = { order: 'Order', payout_hold: 'Payout hold', refund: 'Refund', withdrawal: 'Withdrawal', approval_request: 'Approval' };
 
 /** Reads the status log the database keeps (status_transitions, written by trigger). */
 @Injectable()

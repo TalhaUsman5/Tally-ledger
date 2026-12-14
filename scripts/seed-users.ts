@@ -24,6 +24,8 @@ try {
   const users = [
     ...vendors.map((v) => ({ email: `${slug(v.name)}@tally.demo`, role: 'vendor', vendorId: v.id as string | null })),
     { email: 'ops@tally.demo', role: 'ops', vendorId: null },
+    // A second staff member: adjustments need someone other than the requester to approve.
+    { email: 'admin@tally.demo', role: 'admin', vendorId: null },
   ];
   for (const u of users) {
     const created = await db.sql.exec(

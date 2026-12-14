@@ -1,4 +1,5 @@
 /** Database row shapes (snake_case, int8 → bigint) and their API views (amounts as strings). */
+import type { Currency } from '../common/money.js';
 import type { TransitionRow } from './state-machines.js';
 
 export interface VendorRow {
@@ -163,4 +164,46 @@ export function statusChangeView(row: TransitionRow, opts: { withContext: boolea
     at: row.at.toISOString(),
     ...(opts.withContext ? { by: row.context } : {}),
   };
+}
+
+export function approvalView(r: ApprovalRow) {
+  return {
+    id: r.id,
+    kind: r.kind,
+    adjustment: { vendorId: r.payload.vendorId, currency: r.payload.currency, amount: r.payload.amount, direction: r.payload.direction },
+    memo: r.memo,
+    status: r.status,
+    requestedBy: r.requested_by,
+    requestedAt: r.requested_at.toISOString(),
+    expiresAt: r.expires_at.toISOString(),
+    decidedBy: r.decided_by,
+    decidedAt: r.decided_at?.toISOString() ?? null,
+    decisionNote: r.decision_note,
+    journalId: r.journal_id,
+  };
+}
+
+export interface AdjustmentPayload {
+  vendorId: string;
+  currency: Currency;
+  /** Minor units, as a string (jsonb has no bigint). */
+  amount: string;
+  /** credit: the vendor's available balance goes up; debit: it goes down. */
+  direction: 'credit' | 'debit';
+}
+
+export interface ApprovalRow {
+  id: string;
+  tenant_id: string;
+  kind: 'vendor_adjustment';
+  payload: AdjustmentPayload;
+  memo: string;
+  status: 'pending' | 'approved' | 'rejected' | 'expired';
+  requested_by: string;
+  requested_at: Date;
+  expires_at: Date;
+  decided_by: string | null;
+  decided_at: Date | null;
+  decision_note: string | null;
+  journal_id: string | null;
 }

@@ -333,6 +333,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ops/adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask for a manual change to a vendor's balance. Moves nothing until another staff member approves it. */
+        post: operations["OpsController_requestAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["OpsController_listApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/approvals/{approvalId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve and carry out a request. Not by the person who asked (four eyes). */
+        post: operations["OpsController_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/approvals/{approvalId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a request (or withdraw your own) */
+        post: operations["OpsController_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The audit trail, newest first */
+        get: operations["OpsController_auditTrail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/audit/head": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The latest audit event: record its hash elsewhere to anchor the chain */
+        get: operations["OpsController_auditHead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ops/reconciliation": {
         parameters: {
             query?: never;
@@ -1228,6 +1329,104 @@ export interface components {
             /** @enum {string} */
             platform: "ios" | "android" | "web";
         };
+        CreateAdjustmentDto: {
+            /** Format: uuid */
+            vendorId: string;
+            /**
+             * @example NGN
+             * @enum {string}
+             */
+            currency: "NGN" | "GHS" | "KES" | "ZAR" | "USD";
+            /**
+             * @description Positive integer in minor units (kobo, cents), as a string so it never passes through a float.
+             * @example 1050000
+             */
+            amount: string;
+            /**
+             * @description credit raises the vendor's available balance; debit lowers it
+             * @enum {string}
+             */
+            direction: "credit" | "debit";
+            /**
+             * @description Why: kept with the request, the journal and the audit trail
+             * @example Goodwill credit for order #1042 delivered late
+             */
+            memo: string;
+        };
+        AdjustmentResponse: {
+            /** Format: uuid */
+            vendorId: string;
+            currency: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            amount: string;
+            /** @enum {string} */
+            direction: "credit" | "debit";
+        };
+        ApprovalResponse: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "vendor_adjustment";
+            adjustment: components["schemas"]["AdjustmentResponse"];
+            memo: string;
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected" | "expired";
+            /** Format: uuid */
+            requestedBy: string;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: uuid */
+            decidedBy: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            decisionNote: string | null;
+            /**
+             * Format: uuid
+             * @description The posted adjustment, once approved
+             */
+            journalId: string | null;
+        };
+        ApprovalListResponse: {
+            data: components["schemas"]["ApprovalResponse"][];
+        };
+        DecisionDto: {
+            /** @example Checked against the delivery log */
+            note?: string;
+        };
+        AuditEventResponse: {
+            /**
+             * @description Position in this tenant's chain
+             * @example 42
+             */
+            seq: string;
+            /** @example user:6f1c… */
+            actor: string;
+            /** @example approval.approved */
+            action: string;
+            targetType: string | null;
+            targetId: string | null;
+            details: Record<string, never>;
+            requestId: string | null;
+            /** Format: date-time */
+            at: string;
+            /** @description sha256(previous hash ‖ this event), hex */
+            hash: string;
+        };
+        AuditPageResponse: {
+            data: components["schemas"]["AuditEventResponse"][];
+            nextCursor: string | null;
+        };
+        AuditHeadResponse: {
+            /** @example 42 */
+            seq: string | null;
+            /** @description Record it outside the database to anchor the chain */
+            hash: string | null;
+        };
         ReconCheckResponse: {
             /** @example trial_balance */
             name: string;
@@ -1814,6 +2013,145 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    OpsController_requestAdjustment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Unique per logical operation (a UUID). Retrying with the same key never repeats the effect. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAdjustmentDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalResponse"];
+                };
+            };
+        };
+    };
+    OpsController_listApprovals: {
+        parameters: {
+            query?: {
+                status?: "pending" | "approved" | "rejected" | "expired";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalListResponse"];
+                };
+            };
+        };
+    };
+    OpsController_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approvalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DecisionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalResponse"];
+                };
+            };
+        };
+    };
+    OpsController_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approvalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DecisionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalResponse"];
+                };
+            };
+        };
+    };
+    OpsController_auditTrail: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description seq cursor from the previous page */
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPageResponse"];
+                };
+            };
+        };
+    };
+    OpsController_auditHead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditHeadResponse"];
+                };
             };
         };
     };

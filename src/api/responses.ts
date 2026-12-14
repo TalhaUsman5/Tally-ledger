@@ -212,3 +212,52 @@ export class StatusChangeResponse {
 export class StatusHistoryResponse {
   @ApiProperty({ type: [StatusChangeResponse] }) data!: StatusChangeResponse[];
 }
+
+export class AdjustmentResponse {
+  @ApiProperty(UUID) vendorId!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty(MONEY) amount!: string;
+  @ApiProperty({ enum: ['credit', 'debit'] }) direction!: string;
+}
+
+export class ApprovalResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty({ enum: ['vendor_adjustment'] }) kind!: string;
+  @ApiProperty({ type: AdjustmentResponse }) adjustment!: AdjustmentResponse;
+  @ApiProperty() memo!: string;
+  @ApiProperty({ enum: Object.keys(MACHINES.approval_request.next) }) status!: string;
+  @ApiProperty(UUID) requestedBy!: string;
+  @ApiProperty(ISO) requestedAt!: string;
+  @ApiProperty(ISO) expiresAt!: string;
+  @ApiProperty({ ...UUID, type: String, nullable: true }) decidedBy!: string | null;
+  @ApiProperty(NULLABLE_ISO) decidedAt!: string | null;
+  @ApiProperty({ type: String, nullable: true }) decisionNote!: string | null;
+  @ApiProperty({ ...UUID, type: String, nullable: true, description: 'The posted adjustment, once approved' }) journalId!: string | null;
+}
+
+export class ApprovalListResponse {
+  @ApiProperty({ type: [ApprovalResponse] }) data!: ApprovalResponse[];
+}
+
+export class AuditEventResponse {
+  @ApiProperty({ type: String, example: '42', description: "Position in this tenant's chain" }) seq!: string;
+  @ApiProperty({ example: 'user:6f1c…' }) actor!: string;
+  @ApiProperty({ example: 'approval.approved' }) action!: string;
+  @ApiProperty({ type: String, nullable: true }) targetType!: string | null;
+  @ApiProperty({ type: String, nullable: true }) targetId!: string | null;
+  @ApiProperty({ type: Object }) details!: Record<string, unknown>;
+  @ApiProperty({ type: String, nullable: true }) requestId!: string | null;
+  @ApiProperty(ISO) at!: string;
+  @ApiProperty({ description: 'sha256(previous hash ‖ this event), hex' }) hash!: string;
+}
+
+export class AuditPageResponse {
+  @ApiProperty({ type: [AuditEventResponse] }) data!: AuditEventResponse[];
+  @ApiProperty({ type: String, nullable: true }) nextCursor!: string | null;
+}
+
+export class AuditHeadResponse {
+  @ApiProperty({ type: String, nullable: true, example: '42' }) seq!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Record it outside the database to anchor the chain' }) hash!: string | null;
+}
+

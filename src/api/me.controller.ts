@@ -1,19 +1,22 @@
 import { Body, Controller, DefaultValuePipe, Delete, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { AuditService } from '../audit/audit.service.js';
 import { RateLimiter } from '../auth/rate-limiter.js';
 import { Errors } from '../common/errors.js';
 import { Access, CurrentTenant, CurrentUser, Idempotent, IdempotencyKey, type Tenant, type UserPrincipal } from '../common/http.js';
 import { isCurrency, parseMinor } from '../common/money.js';
 import { Database } from '../db/database.js';
 import { FxService } from '../marketplace/fx.service.js';
+import { ApprovalsService } from '../marketplace/approvals.service.js';
 import { PortalService } from '../marketplace/portal.service.js';
-import { quoteView, statusChangeView, withdrawalView } from '../marketplace/rows.js';
+import { MACHINES } from '../marketplace/state-machines.js';
+import { type ApprovalRow, approvalView, quoteView, statusChangeView, withdrawalView } from '../marketplace/rows.js';
 import { StatusHistoryService } from '../marketplace/status-history.service.js';
 import { VendorsService } from '../marketplace/vendors.service.js';
 import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { ReconService } from '../recon/recon.service.js';
-import { ConvertDto, CreateQuoteDto, CreateWithdrawalDto, MarkReadDto, RegisterDeviceDto } from './dto.js';
+import { ConvertDto, CreateAdjustmentDto, CreateQuoteDto, CreateWithdrawalDto, DecisionDto, MarkReadDto, RegisterDeviceDto } from './dto.js';
 import {
   ActivityPageResponse,
   BalancesResponse,
@@ -25,6 +28,10 @@ import {
   ReconReportResponse,
   VendorProfileResponse,
   StatusHistoryResponse,
+  ApprovalListResponse,
+  ApprovalResponse,
+  AuditHeadResponse,
+  AuditPageResponse,
   WithdrawalListResponse,
   WithdrawalResponse,
 } from './responses.js';
@@ -126,7 +133,7 @@ export class MeController {
   async withdraw(@CurrentUser() me: UserPrincipal, @Body() body: CreateWithdrawalDto, @IdempotencyKey() key: string): Promise<WithdrawalResponse> {
     // Counted only when the handler runs: an idempotent replay costs nothing.
     await this.limiter.hit({ key: `withdraw:vendor:${me.vendorId}`, max: WITHDRAWALS_PER_HOUR, windowSeconds: 3600 });
-    const w = await this.withdrawals.create(me.tenant, me.vendorId!, { currency: body.currency, amount: parseMinor(body.amount) }, key);
+    const w = await this.withdrawals.create(me.tenant, me.vendorId!, { currency: body.currency, amount: parseMinor(body.amount) }, key, `user:${me.userId}`);
     return withdrawalView(w);
   }
 
@@ -192,7 +199,82 @@ export class OpsController {
     @Inject(PortalService) private readonly portal: PortalService,
     @Inject(ReconService) private readonly recon: ReconService,
     @Inject(Database) private readonly db: Database,
+    @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
+
+  @Post('adjustments')
+  @Idempotent()
+  @ApiOperation({ summary: "Ask for a manual change to a vendor's balance. Moves nothing until another staff member approves it." })
+  @ApiBody({ type: CreateAdjustmentDto })
+  @ApiCreatedResponse({ type: ApprovalResponse })
+  async requestAdjustment(@CurrentUser() me: UserPrincipal, @Body() body: CreateAdjustmentDto, @IdempotencyKey() key: string): Promise<ApprovalResponse> {
+    parseMinor(body.amount);
+    const { vendorId, currency, amount, direction, memo } = body;
+    return approvalView(await this.approvals.requestAdjustment(me.tenant, me.userId, { vendorId, currency, amount, direction }, memo, key));
+  }
+
+  @Get('approvals')
+  @ApiQuery({ name: 'status', required: false, enum: Object.keys(MACHINES.approval_request.next) })
+  @ApiOkResponse({ type: ApprovalListResponse })
+  async listApprovals(@CurrentTenant() tenant: Tenant, @Query('status') status?: string): Promise<ApprovalListResponse> {
+    if (status !== undefined && !(status in MACHINES.approval_request.next)) throw Errors.validation('Unknown status');
+    return { data: (await this.approvals.list(tenant.id, status as ApprovalRow['status'] | undefined)).map(approvalView) };
+  }
+
+  @Post('approvals/:approvalId/approve')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Approve and carry out a request. Not by the person who asked (four eyes).' })
+  @ApiBody({ type: DecisionDto, required: false })
+  @ApiOkResponse({ type: ApprovalResponse })
+  async approve(@CurrentUser() me: UserPrincipal, @Param('approvalId', new ParseUUIDPipe()) id: string, @Body() body: DecisionDto): Promise<ApprovalResponse> {
+    return approvalView(await this.approvals.approve(me.tenant, me.userId, id, body?.note));
+  }
+
+  @Post('approvals/:approvalId/reject')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Reject a request (or withdraw your own)' })
+  @ApiBody({ type: DecisionDto, required: false })
+  @ApiOkResponse({ type: ApprovalResponse })
+  async reject(@CurrentUser() me: UserPrincipal, @Param('approvalId', new ParseUUIDPipe()) id: string, @Body() body: DecisionDto): Promise<ApprovalResponse> {
+    return approvalView(await this.approvals.reject(me.tenant, me.userId, id, body?.note));
+  }
+
+  @Get('audit')
+  @ApiOperation({ summary: 'The audit trail, newest first' })
+  @ApiQuery({ name: 'before', required: false, description: 'seq cursor from the previous page' })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiOkResponse({ type: AuditPageResponse })
+  async auditTrail(
+    @CurrentTenant() tenant: Tenant,
+    @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
+    @Query('before') before?: string,
+  ): Promise<AuditPageResponse> {
+    if (before !== undefined && !/^[1-9][0-9]*$/.test(before)) throw Errors.validation('before must be a seq');
+    const rows = await this.audit.list(tenant.id, { before: before ? BigInt(before) : undefined, limit: Math.min(Math.max(limit, 1), 200) });
+    return {
+      data: rows.map((r) => ({
+        seq: r.seq.toString(),
+        actor: r.actor,
+        action: r.action,
+        targetType: r.target_type,
+        targetId: r.target_id,
+        details: r.details,
+        requestId: r.request_id,
+        at: r.at.toISOString(),
+        hash: r.hash.toString('hex'),
+      })),
+      nextCursor: rows.length ? rows[rows.length - 1]!.seq.toString() : null,
+    };
+  }
+
+  @Get('audit/head')
+  @ApiOperation({ summary: 'The latest audit event: record its hash elsewhere to anchor the chain' })
+  @ApiOkResponse({ type: AuditHeadResponse })
+  async auditHead(@CurrentTenant() tenant: Tenant): Promise<AuditHeadResponse> {
+    const head = await this.audit.head(tenant.id);
+    return { seq: head?.seq.toString() ?? null, hash: head?.hash.toString('hex') ?? null };
+  }
 
   @Get('reconciliation')
   @ApiOperation({ summary: 'Run the reconciliation checks' })

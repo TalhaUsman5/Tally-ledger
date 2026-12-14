@@ -3,6 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppError, Errors } from '../common/errors.js';
 import type { Tenant } from '../common/http.js';
 import type { Currency } from '../common/money.js';
+import { AuditService } from '../audit/audit.service.js';
 import { Database, type Sql } from '../db/database.js';
 import { AccountsService, SystemAccounts, vendorAvailableAccount } from '../ledger/accounts.service.js';
 import { LedgerService } from '../ledger/ledger.service.js';
@@ -40,6 +41,7 @@ export class WithdrawalsService {
     @Inject(AccountsService) private readonly accounts: AccountsService,
     @Inject(VendorsService) private readonly vendors: VendorsService,
     @Inject(PAYSTACK_CLIENT) private readonly paystack: PaystackClient,
+    @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
   async create(
@@ -47,6 +49,8 @@ export class WithdrawalsService {
     vendorId: string,
     input: { currency: Currency; amount: bigint },
     idempotencyKey: string,
+    /** Who asked, for the audit trail: user:<id>, or service for the tenant's API key. */
+    actor = 'service',
   ): Promise<WithdrawalRow> {
     const withdrawal = await this.db.tx(async (sql) => {
       const existing = await sql.maybeOne<WithdrawalRow>(
@@ -72,11 +76,19 @@ export class WithdrawalsService {
           { accountId: clearing.id, amount: -input.amount },
         ],
       });
-      return sql.one<WithdrawalRow>(
+      const row = await sql.one<WithdrawalRow>(
         `INSERT INTO withdrawals (id, tenant_id, vendor_id, idempotency_key, currency, amount, recipient_code, status, hold_journal_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'funds_held', $8) RETURNING *`,
         [id, tenant.id, vendorId, idempotencyKey, input.currency, input.amount.toString(), vendor.paystack_recipient_code, journal.id],
       );
+      await this.audit.record(sql, {
+        tenantId: tenant.id,
+        actor,
+        action: 'withdrawal.requested',
+        target: { type: 'withdrawal', id },
+        details: { vendorId, currency: input.currency, amount: input.amount, recipient: vendor.paystack_recipient_code },
+      });
+      return row;
     }, { tenantId: tenant.id });
     return withdrawal.status === 'funds_held' ? this.submit(withdrawal) : withdrawal;
   }

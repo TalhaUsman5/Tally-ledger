@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { AuditService } from '../audit/audit.service.js';
 import { Errors } from '../common/errors.js';
 import { Database, type Queryable } from '../db/database.js';
 import { vendorAvailableAccount, vendorPendingAccount } from '../ledger/accounts.service.js';
@@ -6,13 +7,27 @@ import type { VendorRow } from './rows.js';
 
 @Injectable()
 export class VendorsService {
-  constructor(@Inject(Database) private readonly db: Database) {}
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
 
   async create(tenantId: string, input: { name: string; paystackRecipientCode?: string }): Promise<VendorRow> {
-    return this.db.tenant(tenantId).one<VendorRow>(
-      `INSERT INTO vendors (tenant_id, name, paystack_recipient_code) VALUES ($1, $2, $3) RETURNING *`,
-      [tenantId, input.name, input.paystackRecipientCode ?? null],
-    );
+    return this.db.tx(async (sql) => {
+      const vendor = await sql.one<VendorRow>(
+        `INSERT INTO vendors (tenant_id, name, paystack_recipient_code) VALUES ($1, $2, $3) RETURNING *`,
+        [tenantId, input.name, input.paystackRecipientCode ?? null],
+      );
+      // The recipient code is where this vendor's money goes: who set it matters.
+      await this.audit.record(sql, {
+        tenantId,
+        actor: 'service',
+        action: 'vendor.created',
+        target: { type: 'vendor', id: vendor.id },
+        details: { name: input.name, recipient: input.paystackRecipientCode ?? null },
+      });
+      return vendor;
+    }, { tenantId });
   }
 
   async get(sql: Queryable, tenantId: string, vendorId: string): Promise<VendorRow> {

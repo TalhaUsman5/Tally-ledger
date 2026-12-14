@@ -47,7 +47,7 @@ npm run db:seed-demo   # six months of history for three vendors
 npm run dashboard      # http://localhost:3001 (with the API running on :3000)
 ```
 
-Demo sign-ins (created by `db:seed-demo`): `adire-atelier@tally.demo`, `mama-put-kitchen@tally.demo`, `ikeja-gadget-hub@tally.demo` and `ops@tally.demo`, password `tally-demo-2026`. The sign-in page also has one-tap buttons for the three stores.
+Demo sign-ins (created by `db:seed-demo`): `adire-atelier@tally.demo`, `mama-put-kitchen@tally.demo`, `ikeja-gadget-hub@tally.demo`, and staff `ops@tally.demo` and `admin@tally.demo` (two, so one can approve the other's adjustment requests), password `tally-demo-2026`. The sign-in page also has one-tap buttons for the three stores.
 
 ## Mobile app
 
@@ -96,7 +96,7 @@ By default Paystack runs in **fake mode**: an in-memory double plus `/dev/*` end
 ▸ Vendor withdraws ₦10,000 to their bank; Paystack confirms
   vendor balance             available ₦8,000.00 · pending ₦0.00
 ▸ Reconciliation
-  trial_balance ✓  balance_cache ✓  version_chain ✓  escrow ✓  vendor_pending ✓  withdrawals_clearing ✓  refunds_clearing ✓
+  trial_balance ✓  balance_cache ✓  version_chain ✓  escrow ✓  vendor_pending ✓  withdrawals_clearing ✓  refunds_clearing ✓  audit_chain ✓
 ```
 
 ## API

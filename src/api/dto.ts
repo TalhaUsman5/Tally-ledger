@@ -233,3 +233,35 @@ export class MarkReadDto {
   @IsUUID('all', { each: true })
   ids?: string[];
 }
+
+export class CreateAdjustmentDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  vendorId: string;
+
+  @ApiProperty(CURRENCY_DOC)
+  @IsIn(SUPPORTED_CURRENCIES)
+  currency: Currency;
+
+  @ApiProperty(AMOUNT_DOC)
+  @Matches(MINOR_AMOUNT_PATTERN, amountMessage)
+  amount: string;
+
+  @ApiProperty({ enum: ['credit', 'debit'], description: "credit raises the vendor's available balance; debit lowers it" })
+  @IsIn(['credit', 'debit'])
+  direction: 'credit' | 'debit';
+
+  @ApiProperty({ example: 'Goodwill credit for order #1042 delivered late', description: 'Why: kept with the request, the journal and the audit trail' })
+  @IsString()
+  @Length(5, 500)
+  memo: string;
+}
+
+export class DecisionDto {
+  @ApiPropertyOptional({ example: 'Checked against the delivery log' })
+  @IsOptional()
+  @IsString()
+  @Length(1, 500)
+  note?: string;
+}
+

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -29,7 +29,10 @@ export async function createTestApp(opts: { google?: GoogleOidc; config?: Partia
     .useValue(fake);
   if (opts.google) builder = builder.overrideProvider(GOOGLE_OIDC).useValue(opts.google);
   if (opts.alerts) builder = builder.overrideProvider(ALERTS).useValue(opts.alerts);
-  if (opts.config) builder = builder.overrideProvider(CONFIG).useValue({ ...loadConfig(), ...opts.config });
+  // Trust one proxy hop, as production does behind Render's: Client.user() signs each
+  // test user in from its own X-Forwarded-For address, so the suite's many logins
+  // don't share one per-IP login limit.
+  builder = builder.overrideProvider(CONFIG).useValue({ ...loadConfig(), trustProxy: 1, ...opts.config });
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication({ rawBody: true, logger: ['error'] });
   configureApp(app);
@@ -92,7 +95,12 @@ export class Client {
   async user(vendorId: string | null, role: 'vendor' | 'ops' | 'admin' = 'vendor'): Promise<UserClient> {
     const email = `${role}-${randomUUID()}@example.com`;
     await this.post('/v1/users', { email, password: TEST_PASSWORD, role, ...(vendorId ? { vendorId } : {}) }, null).expect(201);
-    const res = await request(this.t.app.getHttpServer()).post('/v1/auth/login').send({ email, password: TEST_PASSWORD }).expect(200);
+    const ip = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
+    const res = await request(this.t.app.getHttpServer())
+      .post('/v1/auth/login')
+      .set('X-Forwarded-For', ip)
+      .send({ email, password: TEST_PASSWORD })
+      .expect(200);
     return new UserClient(this.t, email, res.body);
   }
 

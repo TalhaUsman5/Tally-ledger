@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { AUDIT_CHAIN_BREAKS_SQL } from '../audit/audit.service.js';
 import { Database } from '../db/database.js';
 
 export interface ReconCheck {
@@ -107,6 +108,8 @@ export class ReconService {
          WHERE tenant_id = $1 AND status IN ('pending', 'processing', 'needs_review') GROUP BY currency`,
       ),
     );
+
+    add('audit_chain', 'Every audit event is intact and links to the one before it', await q(AUDIT_CHAIN_BREAKS_SQL));
 
     const openExceptions = (
       await q(`SELECT id, kind, reference, details, created_at FROM recon_exceptions

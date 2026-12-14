@@ -6,6 +6,7 @@ import { runWithContext } from '../common/context.js';
 import { type AppConfig, CONFIG } from '../config.js';
 import { Database } from '../db/database.js';
 import { PayoutsService } from '../marketplace/payouts.service.js';
+import { ApprovalsService } from '../marketplace/approvals.service.js';
 import { RefundsService } from '../marketplace/refunds.service.js';
 import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import { NotificationsService, type OutboxRow } from '../notifications/notifications.service.js';
@@ -47,6 +48,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     @Inject(RefundsService) private readonly refunds: RefundsService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(ReconService) private readonly recon: ReconService,
+    @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
     @Inject(ALERTS) private readonly alerts: Alerts,
   ) {}
 
@@ -64,6 +66,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     this.every('refunds', 30_000, () => this.refunds.resolveStale());
     this.every('push', 2_000, () => this.notifications.sendPending());
     this.every('push-receipts', 5 * 60_000, () => this.notifications.checkReceipts());
+    this.every('approvals', 5 * 60_000, () => this.approvals.expireDue());
     if (this.config.reconIntervalMinutes > 0) this.every('reconcile', this.config.reconIntervalMinutes * 60_000, () => this.reconcile());
     this.logger.log('background jobs started');
   }
