@@ -22,6 +22,9 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "demo": "tsx scripts/demo.ts",
+    "load": "node scripts/load.mjs",
+    "drill:local": "tsx scripts/restore-drill.ts local",
+    "drill:neon": "tsx --env-file=.env.local scripts/restore-drill.ts neon",
     "test": "vitest run",
     "test:watch": "vitest",
     "db:seed-demo": "tsx scripts/seed-demo.ts && tsx scripts/seed-users.ts",
@@ -55,18 +58,21 @@
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "@nestjs/cli": "^12.0.15",
     "@nestjs/testing": "^12.6.3",
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
+    "@types/ws": "^8.18.2",
     "dependency-cruiser": "^18.9.1",
     "fast-check": "^4.11.0",
     "supertest": "^7.3.2",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.2"
   },
   "type": "module"
 }

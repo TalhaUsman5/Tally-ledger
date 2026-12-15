@@ -5,7 +5,7 @@ A multi-currency **double-entry ledger** for a marketplace, built with **NestJS,
 It is built so that **money cannot be created, lost or moved twice**, even under concurrent requests, client retries, duplicate webhooks, provider timeouts and crashes.
 
 ```
-159 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
+161 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
 ```
 
 ## Highlights
@@ -23,6 +23,7 @@ It is built so that **money cannot be created, lost or moved twice**, even under
 - **Sign in with Google (OAuth 2.0 / OIDC):** authorization code + PKCE, `state` and `nonce`, ID token verified server-side against Google's keys; links invited users by Google-verified email only, and gives unknown accounts a private sandbox store on the demo.
 - **Redis** for login and withdrawal rate limits (fails open, never holds money state).
 - **Push notifications** from the transactional outbox: a notification exists only if the money moved; delivery runs outside transactions with leases and Expo receipt checks.
+- **Load tested and restore drilled:** k6 runs the checkout path and a withdrawal race and must end with the books balancing; it found the webhook inbox capped at 25 events a second, now fixed (one process sustains ~50 checkouts/s). Restore drills bring back a `pg_dump` and a Neon point-in-time branch and prove the copy is the same books (11 s to a queryable Neon restore).
 - **Shipping:** Dockerfiles (non-root, health checks), a production compose stack with a migration release step, and GitHub Actions CI for API, web, mobile and images.
 
 Full write-up: **[docs/DESIGN.md](docs/DESIGN.md)**. Decisions and their costs: **[docs/adr/](docs/adr/)**.
@@ -76,7 +77,7 @@ npm run db:migrate
 npm run db:seed      # demo tenant, API key: sk_dev_marketplace_demo
 npm run dev          # http://localhost:3000, API docs at /docs
 npm run demo         # in another terminal: narrated end-to-end walkthrough
-npm test             # 159 tests against the ledger_test database
+npm test             # 161 tests against the ledger_test database
 ```
 
 By default Paystack runs in **fake mode**: an in-memory double plus `/dev/*` endpoints that simulate the buyer paying and transfers or refunds resolving, delivering properly **signed** webhooks through the real verification path. Set `PAYSTACK_MODE=live` and a test-mode `PAYSTACK_SECRET_KEY` to use the real API.
@@ -172,6 +173,8 @@ src/auth/              JWT + refresh tokens, Google OIDC, scrypt passwords, Redi
 src/demo/              demo history import, shared by the seed and sandbox stores
 src/notifications/     outbox → notifications → Expo push, receipts
 test/                  ledger invariants, concurrency, e2e flows, property tests
+load/                  k6 load tests (npm run load -- checkout.js)
+scripts/restore-drill.ts  restore a backup and prove it (npm run drill:local, drill:neon)
 docs/DESIGN.md         design decisions and trade-offs
 docs/adr/              architecture decision records
 web/                   Next.js vendor dashboard (Tally)
@@ -189,6 +192,8 @@ scripts/seed-demo.ts   backdated demo history, posted through the ledger
 - **`test/money.spec.ts`:** bigint money maths, a property test that refund splits are drift-free, signature verification.
 - **`test/disputes.spec.ts`** and **`test/settlements.spec.ts`:** chargebacks at every stage of a sale (escrow, refund window, after payout with a debt) won and lost; evidence and staff answers; settlements whose lines disagree with the ledger, that never reach the bank, or that leave a charge out; bank statement parsing.
 - **`test/auth.e2e.spec.ts`:** login, refresh rotation, reuse detection and the parallel-refresh race, logout, disabled accounts, forged tokens, login and withdrawal rate limits, RBAC per role, vendor isolation, per-user idempotency scoping, notifications and push receipts, health checks.
+
+**Load tests** (k6 in Docker, no install): start the API on a scratch database, then `npm run load -- checkout.js` (`RATE`, `DURATION`) or `npm run load -- withdrawals.js`. **Restore drills:** `npm run drill:local` restores a `pg_dump` of the local database into a new one; `npm run drill:neon` restores production as it was 10 minutes ago to a temporary Neon branch (needs `neonctl auth`; add `DRILL_DRIVER=ws` where port 5432 is blocked). Both check the copy and print how long recovery took. Results and what they found: [docs/DESIGN.md §32–33](docs/DESIGN.md#32-load-testing).
 
 On Windows, run the tests from a shell whose current folder starts with an upper-case drive letter (`C:\…`). If it shows as `c:\…`, Vitest loads itself twice and every file fails with "failed to find the runner".
 

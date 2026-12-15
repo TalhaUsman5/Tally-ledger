@@ -16,3 +16,6 @@ web/AGENTS.md
 .env.local
 .env.*.local
 .neon
+
+# k6 summaries (npm run load)
+load/results/

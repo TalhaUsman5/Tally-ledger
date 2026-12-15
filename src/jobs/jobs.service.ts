@@ -23,6 +23,27 @@ export interface JobStatus {
   lastError: string | null;
 }
 
+const WEBHOOK_BATCH = 25;
+const OUTBOX_BATCH = 100;
+/** How long one run may keep draining before it yields to the next tick. */
+const DRAIN_BUDGET_MS = 5_000;
+
+/**
+ * Runs a batch job again while it keeps coming back full, so a backlog clears
+ * at the speed of the work, not one batch per tick. Before this, the inbox took
+ * 25 events a second however many were waiting: the load test (load/checkout.js)
+ * found checkouts above that rate never caught up.
+ */
+export async function drain(batch: () => Promise<number>, size: number, budgetMs = DRAIN_BUDGET_MS): Promise<number> {
+  const until = Date.now() + budgetMs;
+  let total = 0;
+  for (;;) {
+    const n = await batch();
+    total += n;
+    if (n < size || Date.now() >= until) return total;
+  }
+}
+
 /**
  * Background jobs. They run in the worker process (worker.ts), or inside the API
  * when JOBS_ENABLED=true (the default, for one-instance hosts such as a free tier).
@@ -63,8 +84,8 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   /** Starts the timers. Idempotent: the worker calls it whatever JOBS_ENABLED says. */
   start(): void {
     if (this.timers.length) return;
-    this.every('webhooks', 1_000, () => this.webhooks.processBatch());
-    this.every('outbox', 1_000, () => this.relayOutbox());
+    this.every('webhooks', 1_000, () => drain(() => this.webhooks.processBatch(WEBHOOK_BATCH), WEBHOOK_BATCH));
+    this.every('outbox', 1_000, () => drain(() => this.relayOutbox(OUTBOX_BATCH), OUTBOX_BATCH));
     this.every('payouts', 30_000, () => this.payouts.releaseDue());
     this.every('withdrawals', 15_000, () => this.withdrawals.resolveStale());
     this.every('auto-payouts', 60_000, () => this.autoPayouts.runDue());
@@ -91,11 +112,11 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
   /** Runs every job once. Used by tests and the /dev endpoints. */
   async runAllOnce(opts: { now?: Date } = {}) {
     return {
-      webhooks: await this.webhooks.processBatch(),
+      webhooks: await drain(() => this.webhooks.processBatch(WEBHOOK_BATCH), WEBHOOK_BATCH),
       payoutsReleased: await this.payouts.releaseDue({ now: opts.now }),
       withdrawalsChecked: await this.withdrawals.resolveStale(),
       refundsChecked: await this.refunds.resolveStale(),
-      outboxRelayed: await this.relayOutbox(),
+      outboxRelayed: await drain(() => this.relayOutbox(OUTBOX_BATCH), OUTBOX_BATCH),
       pushesSent: await this.notifications.sendPending(),
     };
   }

@@ -771,3 +771,92 @@ ledger ◀── each line ──▶ Paystack settlement ◀── amount and da
 - **The real adapter's limit:** Paystack itemises a settlement's charges but not its deductions,
   so a real settlement with refunds or chargebacks arrives with lines that don't add up and is
   reported as `settlement_total_mismatch` for a person to check against the dashboard.
+
+## 32. Load testing
+
+k6 scripts in [`load/`](../load/) run in Docker (`npm run load -- <script>`) against an API on
+the same machine, with the fake Paystack, on a scratch database (each run adds vendors and
+orders). Both end by running every reconciliation check: a fast run whose books don't balance
+is a failed run.
+
+- **`checkout.js`:** the money path at a steady arrival rate. Each iteration places an order (one
+  in ten sent twice with the same `Idempotency-Key`, which must replay the same order), pays it
+  through the `charge.success` webhook, waits for the ledger to apply it, and confirms delivery,
+  which releases escrow into commission, VAT and the vendor's refund window. The client polls the order with backoff, as a
+  checkout page would; the inbox's own lag is read from `webhook_events` (`processed_at −
+  received_at`).
+- **`withdrawals.js`:** many requests at once withdraw from one vendor's balance, twice as many
+  as it can cover, and one in five is sent twice at the same moment with one key. Passing means
+  exactly as many withdrawals as the balance covers, every kobo accounted for, one withdrawal
+  per key, and books that balance.
+
+**What it found.** Results on one laptop (Ryzen 7 8845HS, 8 cores; Postgres 17 in Docker; one
+Node 24 API process running the jobs too; one minute per rate on a fresh database):
+
+| checkouts/s | before: inbox lag p95 | after: inbox lag p95 | after: API p95 (create / fulfil) |
+|---|---|---|---|
+| 20 | 1.2 s | 1.2 s | 18 ms / 37 ms |
+| 40 | 15.5 s, growing; 555 checkouts dropped | 1.3 s | 21 ms / 50 ms |
+| 50 | collapsed | every checkout completed (3,001) | 18 ms / 47 ms |
+| 75 | | 20 s, growing | 108 ms / 155 ms |
+
+The inbox job took 25 events a tick, one tick a second: a ceiling of 25 webhooks a second per
+process, however many were waiting. Above it the backlog grew without end, and every client
+waiting on a payment kept polling, which loaded the API further. The jobs now **drain**: a batch
+job runs again while its batches come back full, for up to five seconds a run, so a backlog
+clears at the speed of the work (`drain()` in `jobs.service.ts`; the outbox relay too). A
+process now sustains about 50 checkouts a second; past that, the API and the jobs compete for
+one Node event loop and one pool of 20 connections. The next step is the one the jobs were
+built for: run them in the worker process (`JOBS_ENABLED=false` on the API) and add workers,
+which share the inbox through `FOR UPDATE SKIP LOCKED`. The fake Paystack keeps charges in
+the memory of one process, so that layout can't be load tested with it.
+
+Under every rate, including the ones that fell behind, **every reconciliation check passed**:
+overload made payments late, never wrong. (At 100 a second, k6's own connections began to
+fail before reaching the API, which logged no errors: the generator's limit, not the server's.)
+
+**Withdrawals racing for one balance:** 80 requests from 50 virtual users at once, 40 slices
+available: exactly 40 withdrawals, nothing left over, every duplicate pair one withdrawal, books
+balanced. The p95 of 1.5 s is the queue on the balance row lock (ADR 0003): each request holds it
+for about 20 ms, so one vendor's withdrawals go through at about 50 a second, one at a time,
+while other vendors are unaffected. The Paystack transfer call happens after the commit,
+outside the lock, so a slow provider doesn't lengthen the queue.
+
+## 33. Backups and restore drills
+
+A backup that has never been restored is a hope. `scripts/restore-drill.ts` restores one and
+checks what came back, timing each step:
+
+- **`npm run drill:local`:** `pg_dump` of the local database (custom format) into a new
+  database with `pg_restore`, then dropped. The source's fingerprint (row counts of every table,
+  posting count and totals per currency, each tenant's last audit event and its hash) is read in
+  the very snapshot `pg_dump` uses (`pg_export_snapshot()` and `pg_dump --snapshot`), so the copy
+  must match exactly even while the API keeps writing.
+- **`npm run drill:neon`:** Neon's point-in-time restore. A branch of production as it was
+  `DRILL_MINUTES` ago (default 10; Neon keeps 6 hours of history on this plan) is created with
+  `neonctl`, checked, then deleted. The checks: migrations all known to production; each
+  tenant's last audit event in the copy is in production's chain with the same hash (the copy is
+  an earlier state of the same books, not a lookalike); nothing in it newer than the restore
+  point. `DRILL_DRIVER=ws` connects over a WebSocket where port 5432 is blocked.
+
+Both then run every reconciliation check for every tenant on the copy: books balance, cached
+balances equal their postings, version chains and audit chains are unbroken. The script prints
+no connection strings, including in errors: a driver's error object carries its pool config,
+password included, so only messages are printed.
+
+**Results:**
+
+| drill | data | restored and answering | checks |
+|---|---|---|---|
+| local, idle | 2,421 postings, 0.4 MiB dump | 0.8 s | fingerprint identical, 17/17 |
+| local, during a 20/s checkout run | 16,025 postings, 3.0 MiB dump | 0.8 s | fingerprint identical, 17/17 |
+| Neon point in time (production, 10 min back) | 2,315 postings | 11.1 s (branch 9.6 s + compute 1.5 s) | migrations, restore point, 17/17 |
+
+**Recovery objectives.** Neon keeps a write-ahead log, so the recovery point is any second in
+the last 6 hours: a bad migration or a wrong `UPDATE` loses nothing that happened before it, and a
+restore takes seconds, because a branch is a copy-on-write view, not a copy. That covers mistakes,
+not the loss of the provider: a nightly `pg_dump` to storage elsewhere would, and the local drill
+is that restore, rehearsed. The free plan limits these numbers: no point in time older than 6
+hours, and one region. The demo database is quiet (the restore point check passes trivially, and
+it has no audit events yet), so the local drill under load is the one that shows the checks
+working on a busy database.
