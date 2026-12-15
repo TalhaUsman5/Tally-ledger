@@ -1,12 +1,35 @@
-# Idempotent Ledger
+# Tally: an idempotent marketplace ledger
 
-A multi-currency **double-entry ledger** for a marketplace, built with **NestJS, TypeScript and PostgreSQL**: buyer payments held in escrow, a refund window before vendors are paid, partial refunds, vendor withdrawals and FX conversion, integrated with **Paystack**. Vendors use it through a **Next.js dashboard** and an **Expo (React Native) app**, signed in with JWTs and role-based access.
+A multi-currency **double-entry ledger** for a marketplace, built with **NestJS, TypeScript and PostgreSQL**: buyer payments held in escrow, a refund window before vendors are paid, partial refunds, chargebacks, vendor withdrawals and FX conversion, integrated with **Paystack**. Vendors use it through a **Next.js dashboard** and an **Expo (React Native) app**, signed in with JWTs and role-based access.
 
 It is built so that **money cannot be created, lost or moved twice**, even under concurrent requests, client retries, duplicate webhooks, provider timeouts and crashes.
 
 ```
-161 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
+167 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
 ```
+
+## Try it in five minutes
+
+1. Open the dashboard: **https://tally-ledger-sepia.vercel.app** and tap a demo store (no password needed). The API runs on a free plan that sleeps, so the first load can take up to a minute.
+2. Press **Simulate a sale**. That plays the buyer paying and Paystack sending a signed webhook; the sale lands as *pending*, inside the 7-day refund window.
+3. Press **Skip 8 days**, then **Withdraw** part of the balance. Follow the withdrawal to the bank, or make the bank reject it and watch the money come back.
+4. Open **Profile**: the ring shows the 17 reconciliation checks the ledger passes right now.
+5. The API itself is at **https://tally-ledger-api.onrender.com/docs** (OpenAPI).
+
+The demo uses a stand-in for Paystack, so no real money moves. Everything else (ledger, webhooks, jobs, Postgres, Redis) is the real thing.
+
+## Where to look in the code
+
+| If you want to see | Read |
+|---|---|
+| Rules the database enforces even if the app is wrong | [migrations/001_ledger_core.sql](migrations/001_ledger_core.sql) |
+| Posting a balanced journal: lock order, idempotency key, versions | [src/ledger/ledger.service.ts](src/ledger/ledger.service.ts) |
+| Webhooks: verify, store, process once, re-check with Paystack | [src/webhooks/webhooks.service.ts](src/webhooks/webhooks.service.ts) |
+| A withdrawal that never releases money on a timeout | [src/marketplace/withdrawals.service.ts](src/marketplace/withdrawals.service.ts) |
+| Chargebacks clawed back from the vendor | [src/marketplace/disputes.service.ts](src/marketplace/disputes.service.ts) |
+| The 17 reconciliation checks | [src/recon/recon.service.ts](src/recon/recon.service.ts) |
+| Random concurrent transfers against every invariant | [test/ledger.spec.ts](test/ledger.spec.ts) (property-based) |
+| Why it's built this way, and what each choice costs | [docs/DESIGN.md](docs/DESIGN.md), [docs/adr/](docs/adr/) |
 
 ## Highlights
 
@@ -23,7 +46,7 @@ It is built so that **money cannot be created, lost or moved twice**, even under
 - **Sign in with Google (OAuth 2.0 / OIDC):** authorization code + PKCE, `state` and `nonce`, ID token verified server-side against Google's keys; links invited users by Google-verified email only, and gives unknown accounts a private sandbox store on the demo.
 - **Redis** for login and withdrawal rate limits (fails open, never holds money state).
 - **Push notifications** from the transactional outbox: a notification exists only if the money moved; delivery runs outside transactions with leases and Expo receipt checks.
-- **Load tested and restore drilled:** k6 runs the checkout path and a withdrawal race and must end with the books balancing; it found the webhook inbox capped at 25 events a second, now fixed (one process sustains ~50 checkouts/s). Restore drills bring back a `pg_dump` and a Neon point-in-time branch and prove the copy is the same books (11 s to a queryable Neon restore).
+- **Load tested and restore drilled:** k6 runs the checkout path and a withdrawal race and must end with the books balancing; it found the webhook inbox capped at 25 events a second, now fixed (one process sustains ~50 checkouts/s), and the jobs also run in separate workers that share the inbox. Restore drills bring back a `pg_dump` and a Neon point-in-time branch and prove the copy is the same books (11 s to a queryable Neon restore).
 - **Shipping:** Dockerfiles (non-root, health checks), a production compose stack with a migration release step, and GitHub Actions CI for API, web, mobile and images.
 
 Full write-up: **[docs/DESIGN.md](docs/DESIGN.md)**. Decisions and their costs: **[docs/adr/](docs/adr/)**.
@@ -77,10 +100,10 @@ npm run db:migrate
 npm run db:seed      # demo tenant, API key: sk_dev_marketplace_demo
 npm run dev          # http://localhost:3000, API docs at /docs
 npm run demo         # in another terminal: narrated end-to-end walkthrough
-npm test             # 161 tests against the ledger_test database
+npm test             # 167 tests against the ledger_test database
 ```
 
-By default Paystack runs in **fake mode**: an in-memory double plus `/dev/*` endpoints that simulate the buyer paying and transfers or refunds resolving, delivering properly **signed** webhooks through the real verification path. Set `PAYSTACK_MODE=live` and a test-mode `PAYSTACK_SECRET_KEY` to use the real API.
+By default Paystack runs in **fake mode**: a stand-in that keeps its state in Postgres (its own `fake_paystack` schema, so the API and a separate worker share it), plus `/dev/*` endpoints that simulate the buyer paying and transfers or refunds resolving, delivering properly **signed** webhooks through the real verification path. Set `PAYSTACK_MODE=live` and a test-mode `PAYSTACK_SECRET_KEY` to use the real API.
 
 ## What the demo shows
 
