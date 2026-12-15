@@ -17,13 +17,14 @@ export interface TestTenant {
 /** Each test gets a fresh tenant, so tests never see each other's data. */
 export async function createTenant(
   sql: Sql,
-  opts: { commissionBps?: number; payoutHoldSeconds?: number } = {},
+  // VAT defaults to none here so older specs keep their exact amounts; the VAT spec sets it.
+  opts: { commissionBps?: number; payoutHoldSeconds?: number; vatBps?: number } = {},
 ): Promise<TestTenant> {
   const apiKey = `sk_test_${randomBytes(16).toString('hex')}`;
   const row = await sql.one<{ id: string }>(
-    `INSERT INTO tenants (name, api_key_hash, commission_bps, payout_hold_seconds)
-     VALUES ('test tenant', $1, $2, $3) RETURNING id`,
-    [sha256(apiKey), opts.commissionBps ?? 1000, opts.payoutHoldSeconds ?? 604800],
+    `INSERT INTO tenants (name, api_key_hash, commission_bps, payout_hold_seconds, vat_bps)
+     VALUES ('test tenant', $1, $2, $3, $4) RETURNING id`,
+    [sha256(apiKey), opts.commissionBps ?? 1000, opts.payoutHoldSeconds ?? 604800, opts.vatBps ?? 0],
   );
   return { id: row.id, apiKey };
 }

@@ -28,7 +28,7 @@ export function describe(a: ActivityItem): Describe {
   const order = a.orderId ? `Order #${shortId(a.orderId)}` : '';
   switch (a.kind) {
     case 'order_settled':
-      return { title: 'Sale', detail: `${order} · in refund window`, icon: ShoppingBag, tone: 'brand', amount: a.net };
+      return { title: 'Sale', detail: saleDetail(a, order), icon: ShoppingBag, tone: 'brand', amount: a.net };
     case 'refund_initiated':
       return { title: 'Refund to buyer', detail: order, icon: RotateCcw, tone: 'orange', amount: a.net };
     case 'refund_failed':
@@ -48,6 +48,15 @@ export function describe(a: ActivityItem): Describe {
   }
 }
 
+/** A sale itemised: what the buyer paid, then what the marketplace took. */
+function saleDetail(a: ActivityItem, order: string): string {
+  const b = a.breakdown;
+  if (!b) return `${order} · in refund window`;
+  const fees = [`${formatMoney(b.commission, a.currency)} commission`];
+  if (BigInt(b.vat) > 0n) fees.push(`${formatMoney(b.vat, a.currency)} VAT`);
+  return `${order} · ${formatMoney(b.gross, a.currency)} less ${fees.join(' and ')}`;
+}
+
 export function ActivityRow({ item }: { item: ActivityItem }) {
   const d = describe(item);
   const positive = BigInt(d.amount) > 0n;
@@ -56,7 +65,7 @@ export function ActivityRow({ item }: { item: ActivityItem }) {
       <IconBadge icon={d.icon} tone={d.tone} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-semibold text-ink">{d.title}</p>
-        <p className="truncate text-xs text-subtle">{d.detail || timeOfDay(item.effectiveAt)}</p>
+        <p className="truncate text-xs text-subtle" title={d.detail || undefined}>{d.detail || timeOfDay(item.effectiveAt)}</p>
       </div>
       <div className="text-right">
         <p

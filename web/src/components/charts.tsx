@@ -143,13 +143,14 @@ function TableView({ months, currency }: { months: EarningsMonth[]; currency: st
     <details className="mt-3 text-xs">
       <summary className="touch-target inline-block cursor-pointer py-1 font-semibold text-brand-700 select-none">View as table</summary>
       <div className="mt-2 overflow-x-auto">
-        <table className="tabular w-full min-w-[480px] text-right">
+        <table className="tabular w-full min-w-[540px] text-right">
           <thead className="text-subtle">
             <tr>
               <th className="py-1.5 text-left font-semibold">Month</th>
               <th className="font-semibold">Orders</th>
               <th className="font-semibold">Sales</th>
               <th className="font-semibold">Commission</th>
+              <th className="font-semibold">VAT</th>
               <th className="font-semibold">Refunds</th>
               <th className="font-semibold">Net</th>
             </tr>
@@ -161,6 +162,7 @@ function TableView({ months, currency }: { months: EarningsMonth[]; currency: st
                 <td>{m.orders}</td>
                 <td>{formatMoney(m.gross, currency)}</td>
                 <td>{formatMoney(m.commission, currency)}</td>
+                <td>{formatMoney(m.vat, currency)}</td>
                 <td>{formatMoney(m.refunds, currency)}</td>
                 <td className="font-semibold">{formatMoney(m.net, currency)}</td>
               </tr>

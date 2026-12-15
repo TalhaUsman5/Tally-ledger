@@ -11,6 +11,7 @@ interface TenantRow {
   id: string;
   name: string;
   commission_bps: number;
+  vat_bps: number;
   payout_hold_seconds: number;
 }
 
@@ -18,6 +19,7 @@ const toTenant = (row: TenantRow): Tenant => ({
   id: row.id,
   name: row.name,
   commissionBps: row.commission_bps,
+  vatBps: row.vat_bps,
   payoutHoldSeconds: row.payout_hold_seconds,
 });
 
@@ -62,7 +64,7 @@ export class AuthGuard implements CanActivate {
 
   private async service(apiKey: string): Promise<Principal> {
     const row = await this.db.sql.maybeOne<TenantRow>(
-      `SELECT id, name, commission_bps, payout_hold_seconds FROM tenants WHERE api_key_hash = $1`,
+      `SELECT id, name, commission_bps, vat_bps, payout_hold_seconds FROM tenants WHERE api_key_hash = $1`,
       [sha256(apiKey)],
     );
     if (!row) throw new AppError(401, 'unauthorized', 'Invalid API key');
@@ -72,7 +74,7 @@ export class AuthGuard implements CanActivate {
   private async user(token: string): Promise<Principal> {
     const claims = await this.auth.verifyAccessToken(token);
     const row = await this.db.sql.maybeOne<TenantRow & { role: Role; vendor_id: string | null; disabled_at: Date | null }>(
-      `SELECT t.id, t.name, t.commission_bps, t.payout_hold_seconds, u.role, u.vendor_id, u.disabled_at
+      `SELECT t.id, t.name, t.commission_bps, t.vat_bps, t.payout_hold_seconds, u.role, u.vendor_id, u.disabled_at
        FROM users u JOIN tenants t ON t.id = u.tenant_id
        WHERE u.id = $1 AND u.tenant_id = $2`,
       [claims.sub, claims.tid],

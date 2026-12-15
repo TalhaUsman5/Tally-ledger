@@ -1619,6 +1619,50 @@
         ]
       }
     },
+    "/v1/ops/fees": {
+      "get": {
+        "operationId": "OpsController_fees",
+        "parameters": [
+          {
+            "name": "months",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeesReportResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The marketplace's takings by month: sales, refunds, commission, VAT collected and Paystack fees",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
     "/v1/ops/reconciliation": {
       "get": {
         "operationId": "OpsController_reconciliation",
@@ -3461,6 +3505,10 @@
             "type": "number",
             "description": "Marketplace commission in basis points"
           },
+          "vatBps": {
+            "type": "number",
+            "description": "VAT charged on the commission, in basis points (750 = 7.5%)"
+          },
           "sandbox": {
             "type": "boolean",
             "description": "A self-serve demo store (Google sign-in) with sample history"
@@ -3492,6 +3540,7 @@
           "payoutHoldSeconds",
           "bankChangeHoldSeconds",
           "commissionBps",
+          "vatBps",
           "sandbox",
           "role",
           "userId",
@@ -3550,6 +3599,37 @@
           "balances"
         ]
       },
+      "SaleBreakdownResponse": {
+        "type": "object",
+        "properties": {
+          "gross": {
+            "type": "string",
+            "example": "1250000",
+            "description": "What the buyer paid"
+          },
+          "commission": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Marketplace commission"
+          },
+          "vat": {
+            "type": "string",
+            "example": "1250000",
+            "description": "VAT on the commission"
+          },
+          "net": {
+            "type": "string",
+            "example": "1250000",
+            "description": "The vendor’s share"
+          }
+        },
+        "required": [
+          "gross",
+          "commission",
+          "vat",
+          "net"
+        ]
+      },
       "ActivityItemResponse": {
         "type": "object",
         "properties": {
@@ -3599,6 +3679,16 @@
           "quoteId": {
             "type": "string",
             "nullable": true
+          },
+          "breakdown": {
+            "nullable": true,
+            "description": "For a sale: what was charged and where it went",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SaleBreakdownResponse"
+              }
+            ]
           }
         },
         "required": [
@@ -3612,7 +3702,8 @@
           "orderId",
           "withdrawalId",
           "refundId",
-          "quoteId"
+          "quoteId",
+          "breakdown"
         ]
       },
       "ActivityPageResponse": {
@@ -3653,7 +3744,12 @@
           "commission": {
             "type": "string",
             "example": "1250000",
-            "description": "Integer amount in minor units"
+            "description": "Commission kept, after refunds"
+          },
+          "vat": {
+            "type": "string",
+            "example": "1250000",
+            "description": "VAT on the commission, after refunds"
           },
           "refunds": {
             "type": "string",
@@ -3671,6 +3767,7 @@
           "orders",
           "gross",
           "commission",
+          "vat",
           "refunds",
           "net"
         ]
@@ -3722,6 +3819,16 @@
             "example": "1250000",
             "description": "Integer amount in minor units"
           },
+          "commission": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Commission on this sale, after refunds"
+          },
+          "vat": {
+            "type": "string",
+            "example": "1250000",
+            "description": "VAT on the commission, after refunds"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -3754,6 +3861,8 @@
           "amount",
           "settledAmount",
           "refundedTotal",
+          "commission",
+          "vat",
           "status",
           "settledAt",
           "releaseAt",
@@ -5036,6 +5145,77 @@
           "accounts"
         ]
       },
+      "FeesMonthResponse": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "orders": {
+            "type": "number",
+            "description": "Orders paid this month"
+          },
+          "sales": {
+            "type": "string",
+            "example": "1250000",
+            "description": "What buyers paid for those orders"
+          },
+          "refunds": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Refunds completed this month"
+          },
+          "commission": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Commission earned, net of refunds (ledger)"
+          },
+          "vat": {
+            "type": "string",
+            "example": "1250000",
+            "description": "VAT collected and owed to the tax authority, net of refunds (ledger)"
+          },
+          "paystackFees": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Paystack fees the marketplace absorbed (ledger)"
+          },
+          "netRevenue": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Commission less Paystack fees; VAT is not revenue"
+          }
+        },
+        "required": [
+          "month",
+          "orders",
+          "sales",
+          "refunds",
+          "commission",
+          "vat",
+          "paystackFees",
+          "netRevenue"
+        ]
+      },
+      "FeesReportResponse": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeesMonthResponse"
+            }
+          }
+        },
+        "required": [
+          "currency",
+          "months"
+        ]
+      },
       "ReconCheckResponse": {
         "type": "object",
         "properties": {
@@ -5209,6 +5389,10 @@
           "commissionBps": {
             "type": "number"
           },
+          "vatBps": {
+            "type": "number",
+            "description": "VAT on the commission in basis points, fixed when the order was placed"
+          },
           "paystackReference": {
             "type": "string"
           },
@@ -5245,6 +5429,7 @@
           "amount",
           "refundedAmount",
           "commissionBps",
+          "vatBps",
           "paystackReference",
           "authorizationUrl",
           "paystackFee",

@@ -28,6 +28,8 @@ export const SystemAccounts = {
   paystackFees: lazySystem('system:paystack_fees', 'expense'),
   /** Revenue: marketplace commission. */
   commission: lazySystem('system:commission_revenue', 'revenue'),
+  /** Liability: VAT charged on commission, owed to the tax authority until remitted. */
+  vatPayable: lazySystem('system:vat_payable', 'liability'),
   /** Liability: vendor money on its way out in a transfer. */
   withdrawalsClearing: lazySystem('system:clearing:withdrawals', 'liability'),
   /** Liability: buyer money on its way back in a refund. */

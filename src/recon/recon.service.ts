@@ -110,6 +110,17 @@ export class ReconService {
       ),
     );
 
+    add(
+      'vat_payable',
+      'VAT payable equals the VAT charged on settled sales, less what refunds gave back',
+      await this.compare(
+        tenantId,
+        systemBalance('system:vat_payable'),
+        `SELECT currency, SUM(vat_amount - vat_refunded)::bigint AS amount FROM payout_holds
+         WHERE tenant_id = $1 GROUP BY currency HAVING SUM(vat_amount - vat_refunded) <> 0`,
+      ),
+    );
+
     add('closed_periods', 'Balances snapshotted when the books closed still equal their postings', await q(CLOSED_PERIOD_BREAKS_SQL));
 
     add('audit_chain', 'Every audit event is intact and links to the one before it', await q(AUDIT_CHAIN_BREAKS_SQL));

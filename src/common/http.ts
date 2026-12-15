@@ -6,6 +6,8 @@ export interface Tenant {
   id: string;
   name: string;
   commissionBps: number;
+  /** VAT on the commission, charged on top (basis points; 750 = 7.5%). */
+  vatBps: number;
   payoutHoldSeconds: number;
 }
 

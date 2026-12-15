@@ -5,7 +5,7 @@ A multi-currency **double-entry ledger** for a marketplace, built with **NestJS,
 It is built so that **money cannot be created, lost or moved twice**, even under concurrent requests, client retries, duplicate webhooks, provider timeouts and crashes.
 
 ```
-76 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
+129 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
 ```
 
 ## Highlights
@@ -38,7 +38,7 @@ A Next.js 16 app in [`web/`](web/) (**Tally**) gives vendors the view of the sam
 - **Real sign-in, backend-for-frontend.** Vendors sign in with their own account. The tokens sit in httpOnly cookies the page can't read; the Next.js server calls `/v1/me/*` as the vendor and refreshes the token before it expires. The marketplace API key is used only for marketplace actions (the demo checkout) and never reaches the browser.
 - **Idempotent forms.** Each withdrawal and conversion form generates one `Idempotency-Key` on first submit and reuses it on retries, so a double click or a flaky network sends money once. The key changes only after the API gives a definite answer.
 - **Honest money UI.** Amounts are exact `bigint` minor units formatted with `Intl`, never floats. "Available" and "pending" are never added together. A failed transfer says the money went back to the balance.
-- **Charts that explain.** Net earnings by month (hover or focus for values, plus a table view) and a part-to-whole bar showing what went to the vendor, the commission and refunds.
+- **Charts that explain.** Net earnings by month (hover or focus for values, plus a table view) and a part-to-whole bar showing what went to the vendor, the commission and VAT, and refunds. Each sale is itemised: sale, commission, VAT on it, net.
 - **Demo controls** (dev only) play the buyer and Paystack: simulate a sale, skip past the refund window, make the bank accept or reject a transfer.
 
 ```bash
@@ -75,7 +75,7 @@ npm run db:migrate
 npm run db:seed      # demo tenant, API key: sk_dev_marketplace_demo
 npm run dev          # http://localhost:3000, API docs at /docs
 npm run demo         # in another terminal: narrated end-to-end walkthrough
-npm test             # 76 tests against the ledger_test database
+npm test             # 129 tests against the ledger_test database
 ```
 
 By default Paystack runs in **fake mode**: an in-memory double plus `/dev/*` endpoints that simulate the buyer paying and transfers or refunds resolving, delivering properly **signed** webhooks through the real verification path. Set `PAYSTACK_MODE=live` and a test-mode `PAYSTACK_SECRET_KEY` to use the real API.
@@ -88,15 +88,15 @@ By default Paystack runs in **fake mode**: an in-memory double plus `/dev/*` end
 ▸ Paystack charge succeeds; the webhook arrives 3 times
   deliveries / stored        3 / 1
 ▸ Buyer confirms delivery → escrow released, vendor share enters the 7-day refund window
-  vendor balance             available ₦0.00 · pending ₦22,500.00
+  vendor balance             available ₦0.00 · pending ₦22,312.50   (₦2,500 commission + ₦187.50 VAT on it)
 ▸ Partial refund of ₦5,000 during the window → clawed back pro rata
-  refund                     processing: vendor ₦4,500.00 + commission ₦500.00
+  refund                     processing: vendor ₦4,462.50 + commission ₦500.00 + VAT ₦37.50
 ▸ Fast-forward 8 days → payout released
-  vendor balance             available ₦18,000.00 · pending ₦0.00
+  vendor balance             available ₦17,850.00 · pending ₦0.00
 ▸ Vendor withdraws ₦10,000 to their bank; Paystack confirms
-  vendor balance             available ₦8,000.00 · pending ₦0.00
+  vendor balance             available ₦7,850.00 · pending ₦0.00
 ▸ Reconciliation
-  trial_balance ✓  balance_cache ✓  version_chain ✓  escrow ✓  vendor_pending ✓  withdrawals_clearing ✓  refunds_clearing ✓  closed_periods ✓  audit_chain ✓  webhook_inbox ✓
+  trial_balance ✓  balance_cache ✓  version_chain ✓  escrow ✓  vendor_pending ✓  withdrawals_clearing ✓  refunds_clearing ✓  vat_payable ✓  closed_periods ✓  audit_chain ✓  webhook_inbox ✓
 ```
 
 ## API
@@ -128,6 +128,7 @@ All amounts are **integer strings in minor units** (`"2500000"` = ₦25,000.00).
 | POST | `/v1/auth/login` · `/refresh` · `/logout` | Token pair; refresh rotates; logout revokes the sign-in |
 | GET/POST | `/v1/me`, `/v1/me/balances`, `/activity`, `/earnings`, `/payouts`, `/withdrawals`, `/fx-quotes`, `/fx-conversions` | The signed-in vendor's own data and money movements (vendor) |
 | GET/POST | `/v1/me/notifications`, `/notifications/read`, `/devices` | In-app feed and push device registration (vendor) |
+| GET | `/v1/ops/fees` | The marketplace's takings by month: sales, refunds, commission, VAT collected, Paystack fees |
 | GET | `/v1/ops/reconciliation`, `/v1/ops/vendors`, `/v1/ops/withdrawals/attention` | Operations views (ops, admin) |
 | GET | `/health/live`, `/health/ready` | Liveness; readiness checks Postgres and reports Redis |
 

@@ -25,7 +25,7 @@ export default function AnalyticsPage({ searchParams }: PageProps<'/analytics'>)
   );
 }
 
-function sum(months: EarningsMonth[], key: 'gross' | 'commission' | 'refunds' | 'net'): string {
+function sum(months: EarningsMonth[], key: 'gross' | 'commission' | 'vat' | 'refunds' | 'net'): string {
   return months.reduce((s, m) => s + BigInt(m[key]), 0n).toString();
 }
 
@@ -39,6 +39,8 @@ async function Analytics({ searchParams }: { searchParams: PageProps<'/analytics
   const orders = months.reduce((s, m) => s + m.orders, 0);
   const gross = sum(months, 'gross');
   const refunds = sum(months, 'refunds');
+  const vat = sum(months, 'vat');
+  const fees = (BigInt(sum(months, 'commission')) + BigInt(vat)).toString();
   const refundRate = BigInt(gross) > 0n ? (Number(refunds) / Number(gross)) * 100 : 0;
   const href = (r: string, c = ccy) => `/analytics?range=${r}&ccy=${c}`;
 
@@ -66,7 +68,7 @@ async function Analytics({ searchParams }: { searchParams: PageProps<'/analytics
         <Card className="p-5">
           <h2 className="text-[15px] font-bold">Net earnings by month</h2>
           <p className="mb-4 text-xs text-muted">
-            After commission and refunds, by settlement month · {monthLabel(months[0]!.month, 'long')} to {monthLabel(months[months.length - 1]!.month, 'long')}
+            After commission, VAT and refunds, by settlement month · {monthLabel(months[0]!.month, 'long')} to {monthLabel(months[months.length - 1]!.month, 'long')}
           </p>
           <EarningsChart months={months} currency={ccy} />
         </Card>
@@ -80,11 +82,16 @@ async function Analytics({ searchParams }: { searchParams: PageProps<'/analytics
             currency={ccy}
             parts={[
               { label: 'Paid to you', amount: sum(months, 'net'), color: 'var(--color-series-1)' },
-              { label: 'Marketplace commission', amount: sum(months, 'commission'), color: 'var(--color-series-2)' },
+              { label: BigInt(vat) > 0n ? 'Commission and VAT' : 'Marketplace commission', amount: fees, color: 'var(--color-series-2)' },
               { label: 'Refunded to buyers', amount: refunds, color: 'var(--color-series-3)' },
             ]}
           />
           <p className="mt-5 rounded-2xl bg-canvas p-3 text-xs text-muted">
+            {BigInt(vat) > 0n && (
+              <>
+                Commission and VAT includes {formatMoney(vat, ccy)} VAT on the commission, which the marketplace pays to the tax authority.{' '}
+              </>
+            )}
             Paystack’s card fees are paid by the marketplace, so they never come out of your share.
           </p>
         </Card>

@@ -30,7 +30,11 @@ async function Profile() {
     { icon: Landmark, label: 'Payout account', value: payoutAccountLabel(vendor.payoutAccount), href: '/payout-account' },
     { icon: BadgeCheck, label: 'Verification', value: `Level ${vendor.kycTier}`, href: '/verification' },
     { icon: KeyRound, label: 'Sign-in security', value: security.authenticator ? 'Authenticator app on' : 'Not set up', href: '/security' },
-    { icon: Percent, label: 'Marketplace commission', value: `${vendor.commissionBps / 100}%` },
+    {
+      icon: Percent,
+      label: 'Marketplace commission',
+      value: vendor.vatBps > 0 ? `${vendor.commissionBps / 100}% + ${vendor.vatBps / 100}% VAT on it` : `${vendor.commissionBps / 100}%`,
+    },
     { icon: Timer, label: 'Refund window', value: `${days} days` },
     { icon: Bell, label: 'Notifications', value: 'Email' },
     { icon: CircleHelp, label: 'Help & support', value: '' },

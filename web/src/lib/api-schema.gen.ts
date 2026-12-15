@@ -721,6 +721,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/ops/fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The marketplace's takings by month: sales, refunds, commission, VAT collected and Paystack fees */
+        get: operations["OpsController_fees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/ops/reconciliation": {
         parameters: {
             query?: never;
@@ -1519,6 +1536,8 @@ export interface components {
             bankChangeHoldSeconds: number;
             /** @description Marketplace commission in basis points */
             commissionBps: number;
+            /** @description VAT charged on the commission, in basis points (750 = 7.5%) */
+            vatBps: number;
             /** @description A self-serve demo store (Google sign-in) with sample history */
             sandbox: boolean;
             /** @enum {string} */
@@ -1551,6 +1570,28 @@ export interface components {
             vendorId: string | null;
             balances: components["schemas"]["BalanceResponse"][];
         };
+        SaleBreakdownResponse: {
+            /**
+             * @description What the buyer paid
+             * @example 1250000
+             */
+            gross: string;
+            /**
+             * @description Marketplace commission
+             * @example 1250000
+             */
+            commission: string;
+            /**
+             * @description VAT on the commission
+             * @example 1250000
+             */
+            vat: string;
+            /**
+             * @description The vendor’s share
+             * @example 1250000
+             */
+            net: string;
+        };
         ActivityItemResponse: {
             /** Format: uuid */
             journalId: string;
@@ -1581,6 +1622,8 @@ export interface components {
             withdrawalId: string | null;
             refundId: string | null;
             quoteId: string | null;
+            /** @description For a sale: what was charged and where it went */
+            breakdown: components["schemas"]["SaleBreakdownResponse"] | null;
         };
         ActivityPageResponse: {
             data: components["schemas"]["ActivityItemResponse"][];
@@ -1597,10 +1640,15 @@ export interface components {
              */
             gross: string;
             /**
-             * @description Integer amount in minor units
+             * @description Commission kept, after refunds
              * @example 1250000
              */
             commission: string;
+            /**
+             * @description VAT on the commission, after refunds
+             * @example 1250000
+             */
+            vat: string;
             /**
              * @description Integer amount in minor units
              * @example 1250000
@@ -1637,6 +1685,16 @@ export interface components {
              * @example 1250000
              */
             refundedTotal: string;
+            /**
+             * @description Commission on this sale, after refunds
+             * @example 1250000
+             */
+            commission: string;
+            /**
+             * @description VAT on the commission, after refunds
+             * @example 1250000
+             */
+            vat: string;
             /** @enum {string} */
             status: "pending" | "released";
             /** Format: date-time */
@@ -2150,6 +2208,46 @@ export interface components {
             /** @description Accounts whose balance was snapshotted */
             accounts: number;
         };
+        FeesMonthResponse: {
+            /** @example 2026-11 */
+            month: string;
+            /** @description Orders paid this month */
+            orders: number;
+            /**
+             * @description What buyers paid for those orders
+             * @example 1250000
+             */
+            sales: string;
+            /**
+             * @description Refunds completed this month
+             * @example 1250000
+             */
+            refunds: string;
+            /**
+             * @description Commission earned, net of refunds (ledger)
+             * @example 1250000
+             */
+            commission: string;
+            /**
+             * @description VAT collected and owed to the tax authority, net of refunds (ledger)
+             * @example 1250000
+             */
+            vat: string;
+            /**
+             * @description Paystack fees the marketplace absorbed (ledger)
+             * @example 1250000
+             */
+            paystackFees: string;
+            /**
+             * @description Commission less Paystack fees; VAT is not revenue
+             * @example 1250000
+             */
+            netRevenue: string;
+        };
+        FeesReportResponse: {
+            currency: string;
+            months: components["schemas"]["FeesMonthResponse"][];
+        };
         ReconCheckResponse: {
             /** @example trial_balance */
             name: string;
@@ -2224,6 +2322,8 @@ export interface components {
              */
             refundedAmount: string;
             commissionBps: number;
+            /** @description VAT on the commission in basis points, fixed when the order was placed */
+            vatBps: number;
             paystackReference: string;
             authorizationUrl: string | null;
             /**
@@ -3312,6 +3412,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CloseBooksResponse"];
+                };
+            };
+        };
+    };
+    OpsController_fees: {
+        parameters: {
+            query?: {
+                months?: number;
+                currency?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeesReportResponse"];
                 };
             };
         };

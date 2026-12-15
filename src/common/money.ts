@@ -37,6 +37,45 @@ export function commissionOf(amount: bigint, bps: number): bigint {
   return mulDivFloor(amount, BigInt(bps), 10_000n);
 }
 
+/**
+ * How a settled sale divides: the marketplace's commission, VAT on that
+ * commission (charged on top, to the vendor: the commission is the marketplace's
+ * service to them), and what's left for the vendor. Both round down, in the
+ * vendor's favour; the vendor share takes the remainder, so the three always add up.
+ */
+export function settlementSplit(settled: bigint, commissionBps: number, vatBps: number): { commission: bigint; vat: bigint; vendor: bigint } {
+  const commission = commissionOf(settled, commissionBps);
+  // At extreme rates commission + VAT could pass the sale itself: the vendor's
+  // share bottoms out at zero rather than going negative.
+  const uncapped = mulDivFloor(commission, BigInt(vatBps), 10_000n);
+  const vat = uncapped < settled - commission ? uncapped : settled - commission;
+  return { commission, vat, vendor: settled - commission - vat };
+}
+
+/**
+ * Divides the marketplace's part of a refund (from splitRefund) between commission
+ * and VAT, in proportion to what was charged. Cumulative, like splitRefund: VAT
+ * refunded so far is topped up to floor(platform refunded × VAT / (commission + VAT)),
+ * so once the whole order is refunded both are back to zero exactly.
+ */
+export function splitPlatformPart(p: {
+  feePart: bigint;
+  /** The marketplace's part refunded before this refund (commission and VAT). */
+  feeRefundedBefore: bigint;
+  commission: bigint;
+  vat: bigint;
+  vatRefunded: bigint;
+}): { commissionPart: bigint; vatPart: bigint } {
+  const platform = p.commission + p.vat;
+  if (platform === 0n || p.vat === 0n) return { commissionPart: p.feePart, vatPart: 0n };
+  const vatTarget = mulDivFloor(p.feeRefundedBefore + p.feePart, p.vat, platform);
+  let vatPart = vatTarget - p.vatRefunded;
+  if (vatPart < 0n) vatPart = 0n;
+  if (vatPart > p.feePart) vatPart = p.feePart;
+  if (vatPart > p.vat - p.vatRefunded) vatPart = p.vat - p.vatRefunded;
+  return { commissionPart: p.feePart - vatPart, vatPart };
+}
+
 /** An exact exchange rate, num/den major units of `to` per major unit of `from`. */
 export interface Rational {
   num: bigint;

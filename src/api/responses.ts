@@ -83,6 +83,7 @@ export class VendorProfileResponse {
   @ApiProperty() payoutHoldSeconds!: number;
   @ApiProperty({ description: 'How long withdrawals wait after the payout bank account changes' }) bankChangeHoldSeconds!: number;
   @ApiProperty({ description: 'Marketplace commission in basis points' }) commissionBps!: number;
+  @ApiProperty({ description: 'VAT charged on the commission, in basis points (750 = 7.5%)' }) vatBps!: number;
   @ApiProperty({ description: 'A self-serve demo store (Google sign-in) with sample history' }) sandbox!: boolean;
   @ApiProperty({ enum: ['vendor', 'ops', 'admin'] }) role!: 'vendor' | 'ops' | 'admin';
   @ApiProperty(UUID) userId!: string;
@@ -114,6 +115,16 @@ export class ActivityItemResponse {
   @ApiProperty({ type: String, nullable: true }) withdrawalId!: string | null;
   @ApiProperty({ type: String, nullable: true }) refundId!: string | null;
   @ApiProperty({ type: String, nullable: true }) quoteId!: string | null;
+  @ApiProperty({ type: () => SaleBreakdownResponse, nullable: true, description: 'For a sale: what was charged and where it went' })
+  breakdown!: SaleBreakdownResponse | null;
+}
+
+/** One sale split as it was settled: gross = commission + VAT + vendor share. Refunds not deducted. */
+export class SaleBreakdownResponse {
+  @ApiProperty({ ...MONEY, description: 'What the buyer paid' }) gross!: string;
+  @ApiProperty({ ...MONEY, description: 'Marketplace commission' }) commission!: string;
+  @ApiProperty({ ...MONEY, description: 'VAT on the commission' }) vat!: string;
+  @ApiProperty({ ...MONEY, description: 'The vendor’s share' }) net!: string;
 }
 
 export class ActivityPageResponse {
@@ -125,7 +136,8 @@ export class EarningsMonthResponse {
   @ApiProperty({ example: '2026-11' }) month!: string;
   @ApiProperty() orders!: number;
   @ApiProperty(MONEY) gross!: string;
-  @ApiProperty(MONEY) commission!: string;
+  @ApiProperty({ ...MONEY, description: 'Commission kept, after refunds' }) commission!: string;
+  @ApiProperty({ ...MONEY, description: 'VAT on the commission, after refunds' }) vat!: string;
   @ApiProperty(MONEY) refunds!: string;
   @ApiProperty(MONEY) net!: string;
 }
@@ -135,6 +147,22 @@ export class EarningsResponse {
   @ApiProperty({ type: [EarningsMonthResponse] }) months!: EarningsMonthResponse[];
 }
 
+export class FeesMonthResponse {
+  @ApiProperty({ example: '2026-11' }) month!: string;
+  @ApiProperty({ description: 'Orders paid this month' }) orders!: number;
+  @ApiProperty({ ...MONEY, description: 'What buyers paid for those orders' }) sales!: string;
+  @ApiProperty({ ...MONEY, description: 'Refunds completed this month' }) refunds!: string;
+  @ApiProperty({ ...MONEY, description: 'Commission earned, net of refunds (ledger)' }) commission!: string;
+  @ApiProperty({ ...MONEY, description: 'VAT collected and owed to the tax authority, net of refunds (ledger)' }) vat!: string;
+  @ApiProperty({ ...MONEY, description: 'Paystack fees the marketplace absorbed (ledger)' }) paystackFees!: string;
+  @ApiProperty({ ...MONEY, description: 'Commission less Paystack fees; VAT is not revenue' }) netRevenue!: string;
+}
+
+export class FeesReportResponse {
+  @ApiProperty() currency!: string;
+  @ApiProperty({ type: [FeesMonthResponse] }) months!: FeesMonthResponse[];
+}
+
 export class PayoutHoldResponse {
   @ApiProperty(UUID) id!: string;
   @ApiProperty(UUID) orderId!: string;
@@ -142,6 +170,8 @@ export class PayoutHoldResponse {
   @ApiProperty({ ...MONEY, description: 'Vendor share still due after refunds' }) amount!: string;
   @ApiProperty(MONEY) settledAmount!: string;
   @ApiProperty(MONEY) refundedTotal!: string;
+  @ApiProperty({ ...MONEY, description: 'Commission on this sale, after refunds' }) commission!: string;
+  @ApiProperty({ ...MONEY, description: 'VAT on the commission, after refunds' }) vat!: string;
   @ApiProperty({ enum: ['pending', 'released'] }) status!: string;
   @ApiProperty(ISO) settledAt!: string;
   @ApiProperty(ISO) releaseAt!: string;
@@ -214,6 +244,7 @@ export class OrderResponse {
   @ApiProperty(MONEY) amount!: string;
   @ApiProperty(MONEY) refundedAmount!: string;
   @ApiProperty() commissionBps!: number;
+  @ApiProperty({ description: 'VAT on the commission in basis points, fixed when the order was placed' }) vatBps!: number;
   @ApiProperty() paystackReference!: string;
   @ApiProperty({ type: String, nullable: true }) authorizationUrl!: string | null;
   @ApiProperty({ ...MONEY, type: String, nullable: true }) paystackFee!: string | null;

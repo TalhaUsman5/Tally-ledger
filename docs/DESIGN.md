@@ -587,3 +587,46 @@ Every currency has limits; a marketplace can set its own per level and currency
   Dojah, Prembly) under a data-processing agreement. The demo uses a fake one; live mode has
   none, and identity checks answer `503 identity_checks_unavailable` rather than pretend.
 
+## 27. VAT on the commission
+
+[`migrations/013_vat.sql`](../migrations/013_vat.sql),
+[`src/common/money.ts`](../src/common/money.ts) (`settlementSplit`, `splitPlatformPart`).
+
+The commission is a service the marketplace sells to the vendor, so VAT (7.5% in Nigeria) is
+charged on it, on top. A ₦10,000 sale at 10%:
+
+| | |
+|---|---|
+| Buyer pays | ₦10,000 |
+| Commission (marketplace revenue) | ₦1,000 |
+| VAT on the commission (owed to the tax authority) | ₦75 |
+| Vendor's share | ₦8,925 |
+
+The Paystack fee (₦150) is still the marketplace's cost, not the vendor's.
+
+- **A liability, not revenue.** Settlement posts three credits: `vendor:…:pending`,
+  `system:commission_revenue` and `system:vat_payable`. The VAT sits in the liability account until
+  it's remitted; revenue reports never include it.
+- **The rate is frozen on the order** (`orders.vat_bps`, like `commission_bps`), so a rate change
+  never rewrites a past sale. Orders placed before VAT existed carry 0. Rounding: VAT is
+  floor(commission × rate); the vendor gets the remainder, so the three parts always add up to the
+  sale. At absurd rates VAT is capped so the vendor's share can't go below zero (found by the
+  property test).
+- **Refunds give VAT back.** A refund inside the window is split as before (§8): pro rata
+  between the vendor and the marketplace, where the marketplace's side is now commission + VAT.
+  That side is then split again between the two, cumulatively: VAT refunded so far is topped up to
+  floor(marketplace refunded × VAT ÷ (commission + VAT)). However a sale is refunded in slices, a
+  full refund returns the commission and the VAT exactly. A property test slices random amounts at
+  random rates and checks this.
+- **A refund records its VAT part** (`refunds.vat_part`), so if the bank refund fails, the hold gets
+  exactly that back (the ledger reversal already undoes the posting).
+- **Database checks** hold the split: `vendor_amount + commission_amount + vat_amount =
+  settled_amount`, VAT refunded never exceeds VAT charged or the marketplace's refunded part.
+- **Reconciled.** A new check, `vat_payable`, compares the account with Σ(VAT charged − VAT refunded)
+  over payout holds. Once remittance exists it subtracts what was paid.
+- **Shown everywhere money is.** Vendors see each sale itemised (sale, commission, VAT, net) in
+  activity and payouts, VAT per month in earnings, and the rate on their profile. Ops get
+  `GET /v1/ops/fees`: sales, refunds, commission, VAT collected and Paystack fees by month, the
+  ledger figures by journal date, with net revenue = commission − Paystack fees.
+- **Not built:** remitting VAT (a monthly journal from `vat_payable` to the bank when paid), VAT
+  invoices to vendors, and Withholding Tax.

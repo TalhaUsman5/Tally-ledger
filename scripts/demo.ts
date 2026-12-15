@@ -31,7 +31,7 @@ async function balances(vendorId: string) {
 const runJobs = (now?: Date) => call('POST', '/dev/jobs/run', now ? { now: now.toISOString() } : {}, { auth: false, key: null });
 
 step('Create a vendor');
-const vendor = await call('POST', '/v1/vendors', { name: 'Ada Foods', paystackRecipientCode: 'RCP_demo123' }, { key: null });
+const vendor = await call('POST', '/v1/vendors', { name: 'Ada Foods', paystackRecipientCode: 'RCP_demo123', kycTier: 1 }, { key: null });
 show('vendor', vendor.body.id);
 
 step('Buyer places a ₦25,000 order (sent twice with the same Idempotency-Key)');
@@ -49,13 +49,14 @@ await runJobs();
 const paid = await call('GET', `/v1/orders/${order.body.id}`);
 show('order', `${paid.body.status}, Paystack fee ${naira(paid.body.paystackFee)} (absorbed by the platform)`);
 
-step('Buyer confirms delivery → escrow released, vendor share enters the 7-day refund window');
+step('Buyer confirms delivery → escrow released: 10% commission plus 7.5% VAT on it; the vendor share enters the 7-day refund window');
 await call('POST', `/v1/orders/${order.body.id}/fulfil`);
 await balances(vendor.body.id);
 
 step('Partial refund of ₦5,000 during the window → clawed back pro rata');
 const refund = await call('POST', `/v1/orders/${order.body.id}/refunds`, { amount: '500000' });
-show('refund', `${refund.body.status}: vendor ${naira(refund.body.vendorPart)} + commission ${naira(refund.body.feePart)}`);
+const commissionBack = (BigInt(refund.body.feePart) - BigInt(refund.body.vatPart)).toString();
+show('refund', `${refund.body.status}: vendor ${naira(refund.body.vendorPart)} + commission ${naira(commissionBack)} + VAT ${naira(refund.body.vatPart)}`);
 await call('POST', `/dev/paystack/refunds/${refund.body.providerRefundId}/processed`, {}, { auth: false, key: null });
 await balances(vendor.body.id);
 
@@ -65,14 +66,14 @@ await balances(vendor.body.id);
 
 step('Vendor withdraws ₦10,000 to their bank; Paystack confirms');
 const w = await call('POST', `/v1/vendors/${vendor.body.id}/withdrawals`, { currency: 'NGN', amount: '1000000' });
-show('withdrawal', w.body.status);
+show('withdrawal', w.body.status ?? `HTTP ${w.status} ${w.body.error?.code}`);
 await call('POST', `/dev/paystack/transfers/${w.body.id}/success`, {}, { auth: false, key: null });
 await runJobs();
 show('withdrawal', (await call('GET', `/v1/withdrawals/${w.body.id}`)).body.status);
 await balances(vendor.body.id);
 
 step('Try to withdraw more than is available');
-const over = await call('POST', `/v1/vendors/${vendor.body.id}/withdrawals`, { currency: 'NGN', amount: '99900000' });
+const over = await call('POST', `/v1/vendors/${vendor.body.id}/withdrawals`, { currency: 'NGN', amount: '2000000' });
 show(`HTTP ${over.status}`, over.body.error.code);
 
 step('Reconciliation');

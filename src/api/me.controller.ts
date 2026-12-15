@@ -38,6 +38,7 @@ import {
   ActivityPageResponse,
   BalancesResponse,
   EarningsResponse,
+  FeesReportResponse,
   FxQuoteResponse,
   MarkReadResponse,
   NotificationsPageResponse,
@@ -424,6 +425,20 @@ export class OpsController {
       });
       return closed;
     }, { tenantId: me.tenant.id });
+  }
+
+  @Get('fees')
+  @ApiOperation({ summary: "The marketplace's takings by month: sales, refunds, commission, VAT collected and Paystack fees" })
+  @ApiQuery({ name: 'currency', required: false })
+  @ApiQuery({ name: 'months', required: false })
+  @ApiOkResponse({ type: FeesReportResponse })
+  fees(
+    @CurrentTenant() tenant: Tenant,
+    @Query('months', new DefaultValuePipe(6), ParseIntPipe) months: number,
+    @Query('currency', new DefaultValuePipe('NGN')) currency: string,
+  ): Promise<FeesReportResponse> {
+    if (!isCurrency(currency)) throw Errors.validation('Unsupported currency');
+    return this.portal.fees(tenant.id, currency, Math.min(Math.max(months, 1), 24));
   }
 
   @Get('reconciliation')

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppError, Errors } from '../common/errors.js';
 import type { Tenant } from '../common/http.js';
-import { splitRefund } from '../common/money.js';
+import { splitPlatformPart, splitRefund } from '../common/money.js';
 import { Database } from '../db/database.js';
 import {
   AccountsService,
@@ -70,6 +70,7 @@ export class RefundsService {
       let stage: RefundRow['stage'];
       let vendorPart = 0n;
       let feePart = 0n;
+      let vatPart = 0n;
       let lines: PostingLine[];
 
       if (order.status === 'paid') {
@@ -88,23 +89,36 @@ export class RefundsService {
         if (hold.status === 'released') {
           throw Errors.invalidState('refund_window_closed', 'The vendor has been paid out for this order');
         }
+        // The marketplace's side (commission and VAT on it) is one share here...
         ({ vendorPart, feePart } = splitRefund({
           amount,
           settledAmount: hold.settled_amount,
-          commissionAmount: hold.commission_amount,
+          commissionAmount: hold.commission_amount + hold.vat_amount,
           refundedTotal: hold.refunded_total,
           vendorRefunded: hold.vendor_refunded,
         }));
+        // ...divided between them here: VAT on a sale that's refunded is no longer owed.
+        let commissionPart: bigint;
+        ({ commissionPart, vatPart } = splitPlatformPart({
+          feePart,
+          feeRefundedBefore: hold.refunded_total - hold.vendor_refunded,
+          commission: hold.commission_amount,
+          vat: hold.vat_amount,
+          vatRefunded: hold.vat_refunded,
+        }));
         const pending = await this.accounts.ensure(sql, t, vendorPendingAccount(order.vendor_id), ccy);
         const revenue = await this.accounts.ensure(sql, t, SystemAccounts.commission, ccy);
+        const vatPayable = await this.accounts.ensure(sql, t, SystemAccounts.vatPayable, ccy);
         lines = nonZero([
           { accountId: pending.id, amount: vendorPart },
-          { accountId: revenue.id, amount: feePart },
+          { accountId: revenue.id, amount: commissionPart },
+          { accountId: vatPayable.id, amount: vatPart },
           { accountId: clearing.id, amount: -amount },
         ]);
         await sql.exec(
-          `UPDATE payout_holds SET refunded_total = refunded_total + $2, vendor_refunded = vendor_refunded + $3 WHERE id = $1`,
-          [hold.id, amount.toString(), vendorPart.toString()],
+          `UPDATE payout_holds SET refunded_total = refunded_total + $2, vendor_refunded = vendor_refunded + $3, vat_refunded = vat_refunded + $4
+           WHERE id = $1`,
+          [hold.id, amount.toString(), vendorPart.toString(), vatPart.toString()],
         );
       }
 
@@ -117,9 +131,9 @@ export class RefundsService {
       });
       await sql.exec(`UPDATE orders SET refunded_amount = refunded_amount + $2 WHERE id = $1`, [order.id, amount.toString()]);
       return sql.one<RefundRow>(
-        `INSERT INTO refunds (id, tenant_id, order_id, idempotency_key, currency, amount, stage, vendor_part, fee_part, status, hold_journal_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10) RETURNING *`,
-        [id, t, order.id, idempotencyKey, ccy, amount.toString(), stage, vendorPart.toString(), feePart.toString(), journal.id],
+        `INSERT INTO refunds (id, tenant_id, order_id, idempotency_key, currency, amount, stage, vendor_part, fee_part, vat_part, status, hold_journal_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11) RETURNING *`,
+        [id, t, order.id, idempotencyKey, ccy, amount.toString(), stage, vendorPart.toString(), feePart.toString(), vatPart.toString(), journal.id],
       );
     }, { tenantId: tenant.id });
 
@@ -215,8 +229,9 @@ export class RefundsService {
       if (refund.stage === 'settled') {
         // Payouts don't release while a refund is in flight, so the hold is still pending.
         await sql.exec(
-          `UPDATE payout_holds SET refunded_total = refunded_total - $2, vendor_refunded = vendor_refunded - $3 WHERE order_id = $1`,
-          [refund.order_id, refund.amount.toString(), refund.vendor_part.toString()],
+          `UPDATE payout_holds SET refunded_total = refunded_total - $2, vendor_refunded = vendor_refunded - $3, vat_refunded = vat_refunded - $4
+           WHERE order_id = $1`,
+          [refund.order_id, refund.amount.toString(), refund.vendor_part.toString(), refund.vat_part.toString()],
         );
       }
       return sql.one<RefundRow>(

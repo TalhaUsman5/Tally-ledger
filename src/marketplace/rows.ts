@@ -56,6 +56,7 @@ export interface OrderRow {
   currency: string;
   amount: bigint;
   commission_bps: number;
+  vat_bps: number;
   status: OrderStatus;
   paystack_reference: string;
   authorization_url: string | null;
@@ -75,8 +76,10 @@ export interface PayoutHoldRow {
   settled_amount: bigint;
   vendor_amount: bigint;
   commission_amount: bigint;
+  vat_amount: bigint;
   refunded_total: bigint;
   vendor_refunded: bigint;
+  vat_refunded: bigint;
   release_at: Date;
   status: 'pending' | 'released';
   released_at: Date | null;
@@ -94,6 +97,7 @@ export interface RefundRow {
   stage: 'escrow' | 'settled';
   vendor_part: bigint;
   fee_part: bigint;
+  vat_part: bigint;
   status: RefundStatus;
   provider_refund_id: string | null;
   hold_journal_id: string;
@@ -145,6 +149,7 @@ export const orderView = (o: OrderRow) => ({
   amount: o.amount.toString(),
   refundedAmount: o.refunded_amount.toString(),
   commissionBps: o.commission_bps,
+  vatBps: o.vat_bps,
   paystackReference: o.paystack_reference,
   authorizationUrl: o.authorization_url,
   paystackFee: o.paystack_fee?.toString() ?? null,
@@ -162,6 +167,7 @@ export const refundView = (r: RefundRow) => ({
   amount: r.amount.toString(),
   vendorPart: r.vendor_part.toString(),
   feePart: r.fee_part.toString(),
+  vatPart: r.vat_part.toString(),
   providerRefundId: r.provider_refund_id,
   failureReason: r.failure_reason,
   createdAt: r.created_at.toISOString(),

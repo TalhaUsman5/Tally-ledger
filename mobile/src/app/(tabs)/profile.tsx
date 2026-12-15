@@ -47,7 +47,11 @@ export default function Profile() {
     ? [
         { icon: Landmark, label: 'Payout account', value: payoutAccountLabel(p.payoutAccount) },
         { icon: BadgeCheck, label: 'Verification', value: `Level ${p.kycTier}` },
-        { icon: Percent, label: 'Marketplace commission', value: `${p.commissionBps / 100}%` },
+        {
+          icon: Percent,
+          label: 'Marketplace commission',
+          value: p.vatBps > 0 ? `${p.commissionBps / 100}% + ${p.vatBps / 100}% VAT` : `${p.commissionBps / 100}%`,
+        },
         { icon: Timer, label: 'Refund window', value: `${Math.round(p.payoutHoldSeconds / 86400)} days` },
       ]
     : [];

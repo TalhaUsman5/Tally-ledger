@@ -131,7 +131,10 @@ function HoldRow({ hold, now }: { hold: PayoutHold; now: number }) {
             {hold.blockedByRefund && <StatusPill tone="warning">Refund in progress</StatusPill>}
             {!hold.blockedByRefund && refunded && <StatusPill tone="neutral">Partly refunded</StatusPill>}
           </p>
-          <p className="text-xs text-subtle">Releases {longDate(hold.releaseAt)}</p>
+          <p className="truncate text-xs text-subtle">
+            Releases {longDate(hold.releaseAt)} · {formatMoney(hold.settledAmount, hold.currency)} sale less {formatMoney(hold.commission, hold.currency)} commission
+            {BigInt(hold.vat) > 0n && <> and {formatMoney(hold.vat, hold.currency)} VAT</>}
+          </p>
         </div>
         <p className="tabular text-sm font-bold">{formatMoney(hold.amount, hold.currency)}</p>
       </div>

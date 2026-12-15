@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Errors } from '../common/errors.js';
 import type { Tenant } from '../common/http.js';
-import { commissionOf, type Currency } from '../common/money.js';
+import { type Currency, settlementSplit } from '../common/money.js';
 import { Database } from '../db/database.js';
 import {
   AccountsService,
@@ -51,9 +51,9 @@ export class OrdersService {
       await this.vendors.get(sql, tenant.id, input.vendorId);
       const id = randomUUID();
       return sql.one<OrderRow>(
-        `INSERT INTO orders (id, tenant_id, vendor_id, idempotency_key, buyer_email, currency, amount, commission_bps, status, paystack_reference)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'awaiting_payment', $9) RETURNING *`,
-        [id, tenant.id, input.vendorId, idempotencyKey, input.buyerEmail, input.currency, input.amount.toString(), tenant.commissionBps, `ord-${id}`],
+        `INSERT INTO orders (id, tenant_id, vendor_id, idempotency_key, buyer_email, currency, amount, commission_bps, vat_bps, status, paystack_reference)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'awaiting_payment', $10) RETURNING *`,
+        [id, tenant.id, input.vendorId, idempotencyKey, input.buyerEmail, input.currency, input.amount.toString(), tenant.commissionBps, tenant.vatBps, `ord-${id}`],
       );
     }, { tenantId: tenant.id });
 
@@ -171,29 +171,42 @@ export class OrdersService {
 
       const settled = order.amount - order.refunded_amount;
       if (settled === 0n) throw Errors.invalidState('nothing_to_settle', 'The order was fully refunded');
-      const commission = commissionOf(settled, order.commission_bps);
-      const vendorShare = settled - commission;
+      // The rates as they were when the order was placed.
+      const { commission, vat, vendor: vendorShare } = settlementSplit(settled, order.commission_bps, order.vat_bps);
 
       const t = tenant.id;
       const ccy = order.currency;
       const escrow = await this.accounts.ensure(sql, t, escrowAccount(order.id), ccy);
       const pending = await this.accounts.ensure(sql, t, vendorPendingAccount(order.vendor_id), ccy);
       const revenue = await this.accounts.ensure(sql, t, SystemAccounts.commission, ccy);
+      const vatPayable = await this.accounts.ensure(sql, t, SystemAccounts.vatPayable, ccy);
       await this.ledger.post(sql, {
         tenantId: t,
         idempotencyKey: `settle:${order.id}`,
         kind: 'order_settled',
-        metadata: { orderId: order.id },
+        metadata: { orderId: order.id, commission: commission.toString(), vat: vat.toString() },
         lines: nonZero([
           { accountId: escrow.id, amount: settled },
           { accountId: pending.id, amount: -vendorShare },
           { accountId: revenue.id, amount: -commission },
+          { accountId: vatPayable.id, amount: -vat },
         ]),
       });
       await sql.one<PayoutHoldRow>(
-        `INSERT INTO payout_holds (id, tenant_id, order_id, vendor_id, currency, settled_amount, vendor_amount, commission_amount, release_at, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9), 'pending') RETURNING *`,
-        [randomUUID(), t, order.id, order.vendor_id, ccy, settled.toString(), vendorShare.toString(), commission.toString(), tenant.payoutHoldSeconds],
+        `INSERT INTO payout_holds (id, tenant_id, order_id, vendor_id, currency, settled_amount, vendor_amount, commission_amount, vat_amount, release_at, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now() + make_interval(secs => $10), 'pending') RETURNING *`,
+        [
+          randomUUID(),
+          t,
+          order.id,
+          order.vendor_id,
+          ccy,
+          settled.toString(),
+          vendorShare.toString(),
+          commission.toString(),
+          vat.toString(),
+          tenant.payoutHoldSeconds,
+        ],
       );
       return sql.one<OrderRow>(`UPDATE orders SET status = 'settled', settled_at = now() WHERE id = $1 RETURNING *`, [
         order.id,

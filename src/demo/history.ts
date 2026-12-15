@@ -6,7 +6,7 @@
  * live services. Used by the demo seed and by sandbox stores (Google sign-in).
  */
 import { randomUUID } from 'node:crypto';
-import { commissionOf, splitRefund } from '../common/money.js';
+import { settlementSplit, splitPlatformPart, splitRefund } from '../common/money.js';
 import type { Sql } from '../db/database.js';
 import {
   AccountsService,
@@ -125,6 +125,10 @@ export function plan(vendorId: string, p: VendorPlan, rand: () => number): Event
   return events;
 }
 
+// Seeded sales carry Nigeria's VAT on the commission, like live ones (DESIGN §27).
+const COMMISSION_BPS = 1000;
+const VAT_BPS = 750;
+
 export async function apply(sql: Sql, tenantId: string, e: Event): Promise<void> {
   const acct = (spec: Parameters<AccountsService['ensure']>[2], ccy: string) => accounts.ensure(sql, tenantId, spec, ccy);
   const post = (key: string, kind: string, lines: { accountId: string; amount: bigint }[], metadata: Record<string, unknown>) =>
@@ -138,10 +142,10 @@ export async function apply(sql: Sql, tenantId: string, e: Event): Promise<void>
     case 'order': {
       const o = e.order;
       await sql.exec(
-        `INSERT INTO orders (id, tenant_id, vendor_id, idempotency_key, buyer_email, currency, amount, commission_bps, status,
+        `INSERT INTO orders (id, tenant_id, vendor_id, idempotency_key, buyer_email, currency, amount, commission_bps, vat_bps, status,
                              paystack_reference, authorization_url, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 1000, 'awaiting_payment', $8, $9, $10)`,
-        [o.id, tenantId, o.vendorId, `seed:${o.id}`, o.buyer, o.currency, o.amount.toString(), `ord-${o.id}`, `https://checkout.paystack.test/${o.id.slice(0, 8)}`, e.at],
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'awaiting_payment', $10, $11, $12)`,
+        [o.id, tenantId, o.vendorId, `seed:${o.id}`, o.buyer, o.currency, o.amount.toString(), COMMISSION_BPS, VAT_BPS, `ord-${o.id}`, `https://checkout.paystack.test/${o.id.slice(0, 8)}`, e.at],
       );
       return;
     }
@@ -159,26 +163,31 @@ export async function apply(sql: Sql, tenantId: string, e: Event): Promise<void>
     }
     case 'settle': {
       const o = e.order;
-      const commission = commissionOf(o.amount, 1000);
+      const split = settlementSplit(o.amount, COMMISSION_BPS, VAT_BPS);
       await post(`settle:${o.id}`, 'order_settled', [
         { accountId: (await acct(escrowAccount(o.id), o.currency)).id, amount: o.amount },
-        { accountId: (await acct(vendorPendingAccount(o.vendorId), o.currency)).id, amount: -(o.amount - commission) },
-        { accountId: (await acct(SystemAccounts.commission, o.currency)).id, amount: -commission },
-      ], { orderId: o.id });
+        { accountId: (await acct(vendorPendingAccount(o.vendorId), o.currency)).id, amount: -split.vendor },
+        { accountId: (await acct(SystemAccounts.commission, o.currency)).id, amount: -split.commission },
+        { accountId: (await acct(SystemAccounts.vatPayable, o.currency)).id, amount: -split.vat },
+      ], { orderId: o.id, commission: split.commission.toString(), vat: split.vat.toString() });
       await sql.exec(
-        `INSERT INTO payout_holds (id, tenant_id, order_id, vendor_id, currency, settled_amount, vendor_amount, commission_amount, release_at, status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'infinity', 'pending')`,
+        `INSERT INTO payout_holds (id, tenant_id, order_id, vendor_id, currency, settled_amount, vendor_amount, commission_amount, vat_amount,
+                                   release_at, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'infinity', 'pending')`,
         // release_at is parked at 'infinity' while history is imported: a running API's
         // payout job would otherwise release these back-dated holds before the seed's own
         // refund and release events reach them. finishHolds() restores the real dates.
-        [randomUUID(), tenantId, o.id, o.vendorId, o.currency, o.amount.toString(), (o.amount - commission).toString(), commission.toString()],
+        [randomUUID(), tenantId, o.id, o.vendorId, o.currency, o.amount.toString(), split.vendor.toString(), split.commission.toString(), split.vat.toString()],
       );
       await sql.exec(`UPDATE orders SET status = 'settled', settled_at = $2 WHERE id = $1`, [o.id, e.at]);
       return;
     }
     case 'refund': {
       const o = e.order;
-      const hold = await sql.one<{ id: string; settled_amount: bigint; commission_amount: bigint; refunded_total: bigint; vendor_refunded: bigint }>(
+      const hold = await sql.one<{
+        id: string; settled_amount: bigint; commission_amount: bigint; vat_amount: bigint;
+        refunded_total: bigint; vendor_refunded: bigint; vat_refunded: bigint;
+      }>(
         `SELECT * FROM payout_holds WHERE order_id = $1 FOR UPDATE`,
         [o.id],
       );
@@ -187,32 +196,40 @@ export async function apply(sql: Sql, tenantId: string, e: Event): Promise<void>
       const { vendorPart, feePart } = splitRefund({
         amount,
         settledAmount: hold.settled_amount,
-        commissionAmount: hold.commission_amount,
+        commissionAmount: hold.commission_amount + hold.vat_amount,
         refundedTotal: hold.refunded_total,
         vendorRefunded: hold.vendor_refunded,
+      });
+      const { commissionPart, vatPart } = splitPlatformPart({
+        feePart,
+        feeRefundedBefore: hold.refunded_total - hold.vendor_refunded,
+        commission: hold.commission_amount,
+        vat: hold.vat_amount,
+        vatRefunded: hold.vat_refunded,
       });
       const id = randomUUID();
       const clearing = await acct(SystemAccounts.refundsClearing, o.currency);
       const { journal } = await post(`refund:${id}:hold`, 'refund_initiated', [
         { accountId: (await acct(vendorPendingAccount(o.vendorId), o.currency)).id, amount: vendorPart },
-        { accountId: (await acct(SystemAccounts.commission, o.currency)).id, amount: feePart },
+        { accountId: (await acct(SystemAccounts.commission, o.currency)).id, amount: commissionPart },
+        { accountId: (await acct(SystemAccounts.vatPayable, o.currency)).id, amount: vatPart },
         { accountId: clearing.id, amount: -amount },
       ], { refundId: id, orderId: o.id, stage: 'settled' });
       await post(`refund:${id}:complete`, 'refund_completed', [
         { accountId: clearing.id, amount },
         { accountId: (await acct(SystemAccounts.paystackBalance, o.currency)).id, amount: -amount },
       ], { refundId: id, orderId: o.id });
-      await sql.exec(`UPDATE payout_holds SET refunded_total = refunded_total + $2, vendor_refunded = vendor_refunded + $3 WHERE id = $1`, [
-        hold.id,
-        amount.toString(),
-        vendorPart.toString(),
-      ]);
+      await sql.exec(
+        `UPDATE payout_holds SET refunded_total = refunded_total + $2, vendor_refunded = vendor_refunded + $3, vat_refunded = vat_refunded + $4
+         WHERE id = $1`,
+        [hold.id, amount.toString(), vendorPart.toString(), vatPart.toString()],
+      );
       await sql.exec(`UPDATE orders SET refunded_amount = refunded_amount + $2 WHERE id = $1`, [o.id, amount.toString()]);
       await sql.exec(
-        `INSERT INTO refunds (id, tenant_id, order_id, idempotency_key, currency, amount, stage, vendor_part, fee_part, status,
+        `INSERT INTO refunds (id, tenant_id, order_id, idempotency_key, currency, amount, stage, vendor_part, fee_part, vat_part, status,
                               provider_refund_id, hold_journal_id, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, 'settled', $7, $8, 'pending', $9, $10, $11, $11)`,
-        [id, tenantId, o.id, `seed:${id}`, o.currency, amount.toString(), vendorPart.toString(), feePart.toString(), `demo-${id.slice(0, 8)}`, journal.id, e.at],
+         VALUES ($1, $2, $3, $4, $5, $6, 'settled', $7, $8, $9, 'pending', $10, $11, $12, $12)`,
+        [id, tenantId, o.id, `seed:${id}`, o.currency, amount.toString(), vendorPart.toString(), feePart.toString(), vatPart.toString(), `demo-${id.slice(0, 8)}`, journal.id, e.at],
       );
       // Through the refund lifecycle as the live path goes: submitted, then confirmed.
       await sql.exec(`UPDATE refunds SET status = 'processing' WHERE id = $1`, [id]);

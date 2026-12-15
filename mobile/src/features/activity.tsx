@@ -17,12 +17,21 @@ interface Described {
   neutral?: boolean;
 }
 
+/** A sale itemised: what the buyer paid, then what the marketplace took. */
+function saleDetail(a: ActivityItem, order: string): string {
+  const b = a.breakdown;
+  if (!b) return `${order} · in refund window`;
+  const fees = [`${formatMoney(b.commission, a.currency)} commission`];
+  if (BigInt(b.vat) > 0n) fees.push(`${formatMoney(b.vat, a.currency)} VAT`);
+  return `${order} · ${formatMoney(b.gross, a.currency)} less ${fees.join(' and ')}`;
+}
+
 /** Journal kinds in words a vendor understands. Same mapping as the web dashboard. */
 export function describe(a: ActivityItem): Described {
   const order = a.orderId ? `Order #${shortId(a.orderId)}` : '';
   switch (a.kind) {
     case 'order_settled':
-      return { title: 'Sale', detail: `${order} · in refund window`, icon: ShoppingBag, tone: 'brand', amount: a.net };
+      return { title: 'Sale', detail: saleDetail(a, order), icon: ShoppingBag, tone: 'brand', amount: a.net };
     case 'refund_initiated':
       return { title: 'Refund to buyer', detail: order, icon: RotateCcw, tone: 'orange', amount: a.net };
     case 'refund_failed':
