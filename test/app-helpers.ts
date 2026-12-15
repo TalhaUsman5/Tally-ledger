@@ -198,7 +198,7 @@ export class UserClient {
   }
 
   /** A step-up token for one purpose (setting up the authenticator first if needed). */
-  async stepUp(purpose: 'payout_account' | 'manage_security' = 'payout_account'): Promise<string> {
+  async stepUp(purpose: 'payout_account' | 'manage_security' | 'auto_payout' = 'payout_account'): Promise<string> {
     if (!this.authenticator) await this.enrolAuthenticator();
     const res = await this.post('/v1/security/step-up', { purpose, code: await this.freshCode() }, null).expect(200);
     return res.body.token;

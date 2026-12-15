@@ -657,3 +657,32 @@ web: [`/statements`](../web/src/app/(app)/statements/page.tsx),
   rather than building an unbounded file in memory. Streaming with a cursor is the next step if
   vendors outgrow that.
 
+## 29. Automatic payouts
+
+[`migrations/014_auto_payouts.sql`](../migrations/014_auto_payouts.sql),
+[`src/marketplace/auto-payouts.service.ts`](../src/marketplace/auto-payouts.service.ts).
+
+A vendor can have their balance sent to the bank on a schedule instead of withdrawing by hand:
+daily or weekly (on a chosen weekday), at 09:00 Lagos time, if at least a minimum is available.
+
+- **Switching on is a change to where money goes,** so it takes a step-up token for its own
+  purpose, `auto_payout` (§25), plus level 1 and a payout account. Switching off needs nothing: it
+  only stops money moving. Every change is audited and notified to all the vendor's logins.
+- **The same path as a manual withdrawal.** The job calls `WithdrawalsService.create` as
+  `system:auto_payout`: the bank-change hold (§24), the limits and their trigger (§26), the
+  balance check and the provider path all apply unchanged. The amount is the available balance
+  capped by what the level allows in one withdrawal right now.
+- **Exactly once a day.** A `payout_runs` row, unique on (vendor, Lagos day), is the claim; it's
+  inserted in its own transaction, then the withdrawal is made outside it (it calls the provider).
+  The withdrawal's idempotency key is `auto:<vendor>:<day>`, so a run interrupted between claim and
+  payment (a crash, a deploy) is picked up after 10 minutes and finds the withdrawal it already
+  made instead of paying twice. A test plays this out.
+- **Skips are recorded with a reason** (`below_minimum`, `payout_account_on_hold`,
+  `kyc_required`, ...). The vendor hears about the ones they can act on; a quiet day doesn't send
+  a notification.
+- **Changes apply from the next 09:00.** A schedule counts for a day only if it was set before that
+  day's 09:00, so turning payouts on at 14:00 doesn't send money at 14:01. A run the job didn't get
+  to on its day (the free-tier server asleep all day) is not made up the next day.
+- **The clock is the database's,** in Lagos time, as for payout releases: no server's clock decides
+  when money moves. Tests pass a time to the job instead of waiting for 09:00.
+

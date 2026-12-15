@@ -5,6 +5,7 @@ import { type AppConfig, CONFIG } from './config.js';
 import { CoreModule } from './core.module.js';
 import { JobsService } from './jobs/jobs.service.js';
 import { ApprovalsService } from './marketplace/approvals.service.js';
+import { AutoPayoutsService } from './marketplace/auto-payouts.service.js';
 import { KycService } from './marketplace/kyc.service.js';
 import { OrdersService } from './marketplace/orders.service.js';
 import { PayoutsService } from './marketplace/payouts.service.js';
@@ -25,6 +26,7 @@ const services = [
   RefundsService,
   PayoutsService,
   WithdrawalsService,
+  AutoPayoutsService,
   WebhooksService,
   NotificationsService,
   ReconService,

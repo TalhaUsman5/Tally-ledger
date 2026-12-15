@@ -1,56 +1,18 @@
-"use client";
+'use client';
 
-import clsx from "clsx";
-import {
-  ChartColumn,
-  Hourglass,
-  House,
-  User,
-  Wallet,
-  type LucideIcon,
-} from "lucide-react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Suspense, type ReactNode } from "react";
-import { Logo } from "./logo";
+import clsx from 'clsx';
+import { ChartColumn, Hourglass, House, User, Wallet, type LucideIcon } from 'lucide-react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { Suspense, type ReactNode } from 'react';
+import { Logo } from './logo';
 
-const TABS: {
-  href: string;
-  label: string;
-  icon: LucideIcon;
-  match: (p: string) => boolean;
-}[] = [
-  {
-    href: "/",
-    label: "Home",
-    icon: House,
-    match: (p) =>
-      p === "/" || p.startsWith("/activity") || p.startsWith("/withdraw"),
-  },
-  {
-    href: "/analytics",
-    label: "Analytics",
-    icon: ChartColumn,
-    match: (p) => p.startsWith("/analytics"),
-  },
-  {
-    href: "/payouts",
-    label: "Payouts",
-    icon: Hourglass,
-    match: (p) => p.startsWith("/payouts"),
-  },
-  {
-    href: "/wallets",
-    label: "Wallets",
-    icon: Wallet,
-    match: (p) => p.startsWith("/wallets"),
-  },
-  {
-    href: "/profile",
-    label: "Profile",
-    icon: User,
-    match: (p) => p.startsWith("/profile") || p.startsWith("/statements"),
-  },
+const TABS: { href: string; label: string; icon: LucideIcon; match: (p: string) => boolean }[] = [
+  { href: '/', label: 'Home', icon: House, match: (p) => p === '/' || p.startsWith('/activity') || p.startsWith('/withdraw') },
+  { href: '/analytics', label: 'Analytics', icon: ChartColumn, match: (p) => p.startsWith('/analytics') },
+  { href: '/payouts', label: 'Payouts', icon: Hourglass, match: (p) => p.startsWith('/payouts') },
+  { href: '/wallets', label: 'Wallets', icon: Wallet, match: (p) => p.startsWith('/wallets') },
+  { href: '/profile', label: 'Profile', icon: User, match: (p) => p.startsWith('/profile') || p.startsWith('/statements') },
 ];
 
 /**
@@ -58,11 +20,7 @@ const TABS: {
  * known per request (/statements/2026-11), reading it suspends, so each nav
  * renders its links unhighlighted until the path is known.
  */
-function WithPath({
-  render,
-}: {
-  render: (pathname: string | null) => ReactNode;
-}) {
+function WithPath({ render }: { render: (pathname: string | null) => ReactNode }) {
   return (
     <Suspense fallback={render(null)}>
       <PathReader render={render} />
@@ -94,12 +52,10 @@ function SidebarLinks({ pathname }: { pathname: string | null }) {
           <Link
             key={href}
             href={href}
-            aria-current={active ? "page" : undefined}
+            aria-current={active ? 'page' : undefined}
             className={clsx(
-              "flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold transition-colors",
-              active
-                ? "bg-brand-800 text-white shadow-sm"
-                : "text-muted hover:bg-brand-50 hover:text-ink",
+              'flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-semibold transition-colors',
+              active ? 'bg-brand-800 text-white shadow-sm' : 'text-muted hover:bg-brand-50 hover:text-ink',
             )}
           >
             <Icon className="size-[18px]" aria-hidden strokeWidth={2.2} />
@@ -112,9 +68,7 @@ function SidebarLinks({ pathname }: { pathname: string | null }) {
 }
 
 export function BottomTabs() {
-  return (
-    <WithPath render={(pathname) => <BottomTabLinks pathname={pathname} />} />
-  );
+  return <WithPath render={(pathname) => <BottomTabLinks pathname={pathname} />} />;
 }
 
 function BottomTabLinks({ pathname }: { pathname: string | null }) {
@@ -130,23 +84,11 @@ function BottomTabLinks({ pathname }: { pathname: string | null }) {
             <li key={href} className="flex-1">
               <Link
                 href={href}
-                aria-current={active ? "page" : undefined}
-                className={clsx(
-                  "flex flex-col items-center gap-1 py-2.5 text-[11px] font-semibold",
-                  active ? "text-brand-700" : "text-subtle",
-                )}
+                aria-current={active ? 'page' : undefined}
+                className={clsx('flex flex-col items-center gap-1 py-2.5 text-[11px] font-semibold', active ? 'text-brand-700' : 'text-subtle')}
               >
-                <span
-                  className={clsx(
-                    "grid h-7 w-12 place-items-center rounded-full transition-colors",
-                    active && "bg-brand-100",
-                  )}
-                >
-                  <Icon
-                    className="size-5"
-                    aria-hidden
-                    strokeWidth={active ? 2.5 : 2}
-                  />
+                <span className={clsx('grid h-7 w-12 place-items-center rounded-full transition-colors', active && 'bg-brand-100')}>
+                  <Icon className="size-5" aria-hidden strokeWidth={active ? 2.5 : 2} />
                 </span>
                 {label}
               </Link>

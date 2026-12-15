@@ -13,6 +13,7 @@ import { FxService } from '../marketplace/fx.service.js';
 import { ApprovalsService } from '../marketplace/approvals.service.js';
 import { PortalService } from '../marketplace/portal.service.js';
 import { StatementsService } from '../marketplace/statements.service.js';
+import { AutoPayoutsService } from '../marketplace/auto-payouts.service.js';
 import { sendStatementCsv } from './statements.js';
 import { KycService } from '../marketplace/kyc.service.js';
 import { PayoutAccountsService } from '../marketplace/payout-accounts.service.js';
@@ -35,6 +36,7 @@ import {
   RegisterDeviceDto,
   RequestKycChangeDto,
   SetPayoutAccountDto,
+  SetPayoutScheduleDto,
   VerifyBvnDto,
 } from './dto.js';
 import {
@@ -58,6 +60,7 @@ import {
   KycTierResponse,
   LimitsResponse,
   PayoutAccountStateResponse,
+  PayoutScheduleStateResponse,
   SetPayoutAccountResponse,
   StatementResponse,
   WebhookEventResponse,
@@ -90,7 +93,46 @@ export class MeController {
     @Inject(StepUpService) private readonly stepUp: StepUpService,
     @Inject(KycService) private readonly kyc: KycService,
     @Inject(StatementsService) private readonly statements: StatementsService,
+    @Inject(AutoPayoutsService) private readonly autoPayouts: AutoPayoutsService,
   ) {}
+
+  @Get('payout-schedule')
+  @ApiOperation({ summary: 'My automatic payouts: the schedule (null when off), when the next one goes, and recent runs' })
+  @ApiOkResponse({ type: PayoutScheduleStateResponse })
+  payoutSchedule(@CurrentUser() me: UserPrincipal): Promise<PayoutScheduleStateResponse> {
+    return this.autoPayouts.state(me.tenant.id, me.vendorId!);
+  }
+
+  @Put('payout-schedule')
+  @RequireStepUp('auto_payout')
+  @ApiOperation({
+    summary: 'Turn on or change automatic payouts',
+    description:
+      'Daily or weekly at 09:00 Lagos time, the available balance (capped by the verification level’s limits) is withdrawn to the payout ' +
+      'bank account, if it is at least minAmount. Needs a step-up token for "auto_payout", level 1 and a payout account.',
+  })
+  @ApiBody({ type: SetPayoutScheduleDto })
+  @ApiOkResponse({ type: PayoutScheduleStateResponse })
+  setPayoutSchedule(
+    @CurrentUser() me: UserPrincipal,
+    @Body() body: SetPayoutScheduleDto,
+    @StepUpGrant() grant: string | null,
+  ): Promise<PayoutScheduleStateResponse> {
+    return this.autoPayouts.set(
+      me.tenant.id,
+      me.vendorId!,
+      { currency: body.currency, frequency: body.frequency, weekday: body.weekday ?? null, minAmount: parseMinor(body.minAmount) },
+      `user:${me.userId}`,
+      (sql) => this.stepUp.spend(sql, grant!, 'auto_payout'),
+    );
+  }
+
+  @Delete('payout-schedule')
+  @ApiOperation({ summary: 'Turn automatic payouts off (no code needed: it only stops money moving)' })
+  @ApiOkResponse({ type: PayoutScheduleStateResponse })
+  removePayoutSchedule(@CurrentUser() me: UserPrincipal): Promise<PayoutScheduleStateResponse> {
+    return this.autoPayouts.remove(me.tenant.id, me.vendorId!, `user:${me.userId}`);
+  }
 
   @Get('limits')
   @ApiOperation({ summary: 'My verification level, withdrawal limits, and what’s left of them' })

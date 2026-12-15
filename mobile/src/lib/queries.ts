@@ -9,6 +9,7 @@ import {
   type Limits,
   type Page,
   type PayoutHold,
+  type PayoutScheduleState,
   type Profile,
   type Withdrawal,
 } from './api';
@@ -31,6 +32,7 @@ export const keys = {
   payouts: ['payouts'] as const,
   withdrawals: ['withdrawals'] as const,
   limits: ['limits'] as const,
+  payoutSchedule: ['payout-schedule'] as const,
   notifications: ['notifications'] as const,
 };
 
@@ -45,6 +47,10 @@ export function invalidateMoney() {
 
 /** Verification level and withdrawal limits (what's left of them). */
 export const useLimits = () => useQuery({ queryKey: keys.limits, queryFn: () => api.get<Limits>('/v1/me/limits') });
+
+/** Automatic payouts: read-only here; they're turned on and off on the web, with an authenticator code. */
+export const usePayoutSchedule = () =>
+  useQuery({ queryKey: keys.payoutSchedule, queryFn: () => api.get<PayoutScheduleState>('/v1/me/payout-schedule') });
 
 export const useProfile = () => useQuery({ queryKey: keys.me, queryFn: () => api.get<Profile>('/v1/me') });
 export const useBalances = () =>

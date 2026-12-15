@@ -1,9 +1,10 @@
-import { Hourglass, ShieldCheck, Unlock } from 'lucide-react';
+import { CalendarClock, Hourglass, ShieldCheck, Unlock } from 'lucide-react';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { Meter } from '@/components/charts';
+import { AutoPayoutForm } from '@/components/forms';
 import { Card, EmptyState, IconBadge, PageTitle, SectionHeader, Skeleton, StatusPill } from '@/components/ui';
-import { me, type PayoutHold } from '@/lib/api';
+import { me, type PayoutHold, type PayoutScheduleState } from '@/lib/api';
 import { longDate, relativeFuture, shortDate } from '@/lib/dates';
 import { formatMoney, shortId } from '@/lib/money';
 
@@ -21,7 +22,13 @@ export default function PayoutsPage() {
 }
 
 async function Payouts() {
-  const [{ data }, vendor] = await Promise.all([me.payouts(), me.profile()]);
+  const [{ data }, vendor, schedule, security, { balances }] = await Promise.all([
+    me.payouts(),
+    me.profile(),
+    me.payoutSchedule(),
+    me.security(),
+    me.balances(),
+  ]);
   const pending = data.filter((h) => h.status === 'pending');
   const released = data.filter((h) => h.status === 'released');
   const windowDays = Math.round(vendor.payoutHoldSeconds / 86_400);
@@ -62,6 +69,12 @@ async function Payouts() {
             </div>
           )}
         </section>
+
+        <AutoPayoutsCard
+          state={schedule}
+          currencies={balances.length ? balances.map((b) => b.currency) : ['NGN']}
+          hasAuthenticator={security.authenticator !== null}
+        />
 
         <Card className="p-5">
           <div className="flex gap-3">
@@ -114,6 +127,65 @@ async function Payouts() {
         </Card>
       </div>
     </div>
+  );
+}
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** Why an automatic payout didn't go, in words. */
+const SKIPPED: Record<string, string> = {
+  below_minimum: 'Less than your minimum',
+  payout_account_on_hold: 'Bank account recently changed',
+  kyc_required: 'Identity not verified',
+  missing_payout_destination: 'No payout bank account',
+  withdrawal_limit_exceeded: 'Withdrawal limit already used',
+  insufficient_funds: 'Nothing available',
+  missed: 'Missed',
+  schedule_removed: 'Turned off',
+};
+
+const runDay = (yyyyMmDd: string) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${yyyyMmDd}T12:00:00Z`));
+
+function AutoPayoutsCard({ state, currencies, hasAuthenticator }: { state: PayoutScheduleState; currencies: string[]; hasAuthenticator: boolean }) {
+  const s = state.schedule;
+  const when = s ? (s.frequency === 'daily' ? 'Every day' : `Every ${WEEKDAYS[(s.weekday ?? 1) - 1]}`) : '';
+  return (
+    <Card className="p-5">
+      <div className="mb-4 flex gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-2xl bg-brand-100 text-brand-700">
+          <CalendarClock className="size-5" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="flex items-center gap-2 text-sm font-bold">
+            Automatic payouts
+            {s ? <StatusPill tone="good">On</StatusPill> : <StatusPill tone="neutral">Off</StatusPill>}
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-muted">
+            {s
+              ? `${when} at 9:00, if at least ${formatMoney(s.minAmount, s.currency)} is available. Next: ${longDate(state.nextRunAt!)}.`
+              : 'Have your available balance sent to your bank on a schedule, instead of withdrawing by hand.'}
+          </p>
+        </div>
+      </div>
+      <AutoPayoutForm key={s?.updatedAt ?? 'off'} state={state} currencies={currencies} hasAuthenticator={hasAuthenticator} />
+      {state.runs.length > 0 && (
+        <ul className="mt-4 divide-y divide-line/70 border-t border-line/70">
+          {state.runs.slice(0, 5).map((r) => (
+            <li key={r.id} className="flex items-center justify-between py-2.5 text-xs">
+              <span className="text-muted">{runDay(r.runOn)}</span>
+              {r.status === 'paid' ? (
+                <span className="tabular font-bold">{formatMoney(r.amount!, r.currency)} sent</span>
+              ) : r.status === 'skipped' ? (
+                <span className="text-subtle">Skipped · {SKIPPED[r.reason ?? ''] ?? r.reason}</span>
+              ) : (
+                <span className="text-subtle">In progress</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 

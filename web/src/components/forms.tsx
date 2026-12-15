@@ -4,8 +4,20 @@ import clsx from 'clsx';
 import { ArrowDownUp, CircleCheck, FastForward, KeyRound, LoaderCircle, Sparkles, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useActionState, useEffect, useState } from 'react';
-import { convert, fastForward, lookupBankAccount, requestQuote, savePayoutAccount, simulateSale, verifyBvn, withdraw, type ActionState } from '@/app/actions';
-import type { Balance, Bank } from '@/lib/api';
+import {
+  convert,
+  fastForward,
+  lookupBankAccount,
+  requestQuote,
+  savePayoutAccount,
+  savePayoutSchedule,
+  simulateSale,
+  turnOffPayoutSchedule,
+  verifyBvn,
+  withdraw,
+  type ActionState,
+} from '@/app/actions';
+import type { Balance, Bank, PayoutScheduleState } from '@/lib/api';
 import { compareMinor, formatMoney, parseMajorInput, toDecimalString } from '@/lib/money';
 import { useIdempotentAction } from './use-idempotent-action';
 
@@ -465,5 +477,141 @@ export function PayoutAccountForm({
       )}
       <Feedback state={saved ? save : { status: 'idle' }} />
     </div>
+  );
+}
+
+// ---- Automatic payouts --------------------------------------------------------------
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/**
+ * Settings for automatic payouts. The page renders it with key={schedule.updatedAt},
+ * so once a save (or turning off) comes back, it starts over showing the new state.
+ */
+export function AutoPayoutForm({
+  state,
+  currencies,
+  hasAuthenticator,
+}: {
+  state: PayoutScheduleState;
+  currencies: string[];
+  hasAuthenticator: boolean;
+}) {
+  const s = state.schedule;
+  const [frequency, setFrequency] = useState<string>(s?.frequency ?? 'weekly');
+  const [currency, setCurrency] = useState<string>(s?.currency ?? currencies[0] ?? 'NGN');
+  const [editing, setEditing] = useState(!s);
+  const [save, saveAction, saving] = useActionState(savePayoutSchedule, { status: 'idle' });
+  const [off, offAction, turningOff] = useActionState(turnOffPayoutSchedule, { status: 'idle' });
+  const field = 'mt-1.5 w-full rounded-2xl bg-canvas px-4 py-3.5 text-sm font-semibold ring-1 ring-line outline-none focus:ring-2 focus:ring-brand-600';
+
+  if (s && !editing) {
+    return (
+      <div className="space-y-3">
+        <Feedback state={off} />
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setEditing(true)}
+            className="touch-target flex-1 rounded-full bg-brand-50 py-2.5 text-sm font-bold text-brand-800 ring-1 ring-brand-200 hover:bg-brand-100"
+          >
+            Change
+          </button>
+          <form action={offAction} className="flex-1">
+            <button
+              disabled={turningOff}
+              className="touch-target w-full rounded-full bg-white py-2.5 text-sm font-bold text-critical-ink ring-1 ring-line hover:bg-[#fde7e7] disabled:opacity-60"
+            >
+              Turn off
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  if (!hasAuthenticator) {
+    return (
+      <div className="space-y-3 rounded-2xl bg-brand-50 p-4 ring-1 ring-brand-200">
+        <KeyRound className="size-5 text-brand-800" aria-hidden />
+        <p className="text-sm font-bold">Set up an authenticator app first</p>
+        <p className="text-xs text-muted">Sending money out on a schedule needs a code from an app on your phone to switch on.</p>
+        <Link href="/security" className="inline-flex rounded-full bg-brand-800 px-5 py-3 text-sm font-bold text-white shadow-sm hover:bg-brand-900">
+          Set it up
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <form action={saveAction} className="space-y-4">
+      <div className={clsx('grid gap-3', frequency === 'weekly' ? 'grid-cols-2' : 'grid-cols-1')}>
+        <div>
+          <label htmlFor="frequency" className="text-xs font-semibold text-muted">
+            How often
+          </label>
+          <select id="frequency" name="frequency" value={frequency} onChange={(e) => setFrequency(e.target.value)} className={field}>
+            <option value="daily">Every day</option>
+            <option value="weekly">Once a week</option>
+          </select>
+        </div>
+        {frequency === 'weekly' && (
+          <div>
+            <label htmlFor="weekday" className="text-xs font-semibold text-muted">
+              On
+            </label>
+            <select id="weekday" name="weekday" defaultValue={String(s?.weekday ?? 5)} className={field}>
+              {WEEKDAYS.map((d, i) => (
+                <option key={d} value={i + 1}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+      <div className={clsx('grid gap-3', currencies.length > 1 ? 'grid-cols-[1fr_7rem]' : 'grid-cols-1')}>
+        <div>
+          <label htmlFor="minAmount" className="text-xs font-semibold text-muted">
+            Only if there’s at least
+          </label>
+          <input
+            id="minAmount"
+            name="minAmount"
+            inputMode="decimal"
+            required
+            defaultValue={s ? toDecimalString(s.minAmount, s.currency) : '5000'}
+            className={clsx(field, 'tabular')}
+          />
+        </div>
+        {currencies.length > 1 ? (
+          <div>
+            <label htmlFor="currency" className="text-xs font-semibold text-muted">
+              Currency
+            </label>
+            <select id="currency" name="currency" value={currency} onChange={(e) => setCurrency(e.target.value)} className={field}>
+              {currencies.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <input type="hidden" name="currency" value={currency} />
+        )}
+      </div>
+      <p className="text-xs text-muted">
+        At 9:00 (Lagos) your available balance goes to your payout bank account, up to what your verification level allows in one withdrawal.
+      </p>
+      <CodeInput />
+      <Feedback state={save} />
+      <div className="flex gap-2">
+        {s && (
+          <button type="button" onClick={() => setEditing(false)} className="touch-target rounded-full px-5 text-sm font-bold text-muted hover:text-ink">
+            Cancel
+          </button>
+        )}
+        <Submit pending={saving}>{s ? 'Save changes' : 'Turn on automatic payouts'}</Submit>
+      </div>
+    </form>
   );
 }

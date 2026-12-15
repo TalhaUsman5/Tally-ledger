@@ -372,3 +372,22 @@ export class SetKycLimitDto {
   @Matches(MINOR_AMOUNT_PATTERN, amountMessage)
   monthly: string;
 }
+
+export class SetPayoutScheduleDto {
+  @ApiProperty(CURRENCY_DOC)
+  @IsIn(SUPPORTED_CURRENCIES)
+  currency: Currency;
+
+  @ApiProperty({ enum: ['daily', 'weekly'], description: 'Payouts go at 09:00 Lagos time' })
+  @IsIn(['daily', 'weekly'])
+  frequency: 'daily' | 'weekly';
+
+  @ApiPropertyOptional({ enum: [1, 2, 3, 4, 5, 6, 7], description: 'For weekly: ISO weekday, 1 = Monday' })
+  @IsOptional()
+  @IsIn([1, 2, 3, 4, 5, 6, 7])
+  weekday?: number;
+
+  @ApiProperty({ ...AMOUNT_DOC, example: '500000', description: 'Don’t pay out less than this (minor units)' })
+  @Matches(MINOR_AMOUNT_PATTERN, { message: 'minAmount must be a positive integer string in minor units' })
+  minAmount: string;
+}

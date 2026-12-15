@@ -6,12 +6,14 @@ import {
   LimitsResponse,
   OrderResponse,
   PayoutAccountStateResponse,
+  PayoutScheduleStateResponse,
   SetPayoutAccountResponse,
   StatementResponse,
   StatusHistoryResponse,
 } from './responses.js';
 import { sendStatementCsv } from './statements.js';
 import { StatementsService } from '../marketplace/statements.service.js';
+import { AutoPayoutsService } from '../marketplace/auto-payouts.service.js';
 import { Errors } from '../common/errors.js';
 import { CurrentTenant, Idempotent, IdempotencyKey, type Tenant } from '../common/http.js';
 import { isCurrency, parseMinor } from '../common/money.js';
@@ -53,7 +55,16 @@ export class VendorsController {
     @Inject(PayoutAccountsService) private readonly payoutAccounts: PayoutAccountsService,
     @Inject(KycService) private readonly kyc: KycService,
     @Inject(StatementsService) private readonly statements: StatementsService,
+    @Inject(AutoPayoutsService) private readonly autoPayouts: AutoPayoutsService,
   ) {}
+
+  @Get(':vendorId/payout-schedule')
+  @ApiOperation({ summary: 'A vendor’s automatic payouts (only the vendor can turn them on)' })
+  @ApiOkResponse({ type: PayoutScheduleStateResponse })
+  async payoutSchedule(@CurrentTenant() tenant: Tenant, @Param('vendorId', uuid) vendorId: string): Promise<PayoutScheduleStateResponse> {
+    await this.portal.vendor(tenant.id, vendorId);
+    return this.autoPayouts.state(tenant.id, vendorId);
+  }
 
   @Get(':vendorId/statements/:month')
   @ApiOperation({ summary: 'A vendor’s account statement for a month (YYYY-MM, Lagos time)' })

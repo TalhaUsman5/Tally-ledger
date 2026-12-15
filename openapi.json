@@ -194,6 +194,104 @@
         ]
       }
     },
+    "/v1/me/payout-schedule": {
+      "get": {
+        "operationId": "MeController_payoutSchedule",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutScheduleStateResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My automatic payouts: the schedule (null when off), when the next one goes, and recent runs",
+        "tags": [
+          "me (vendor app)"
+        ]
+      },
+      "put": {
+        "description": "Daily or weekly at 09:00 Lagos time, the available balance (capped by the verification level’s limits) is withdrawn to the payout bank account, if it is at least minAmount. Needs a step-up token for \"auto_payout\", level 1 and a payout account.",
+        "operationId": "MeController_setPayoutSchedule",
+        "parameters": [
+          {
+            "name": "X-Step-Up-Token",
+            "in": "header",
+            "description": "Required for signed-in people: a token from POST /v1/security/step-up with purpose \"auto_payout\". Single use, 5 minutes.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPayoutScheduleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutScheduleStateResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Turn on or change automatic payouts",
+        "tags": [
+          "me (vendor app)"
+        ]
+      },
+      "delete": {
+        "operationId": "MeController_removePayoutSchedule",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutScheduleStateResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Turn automatic payouts off (no code needed: it only stops money moving)",
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
     "/v1/me/limits": {
       "get": {
         "operationId": "MeController_limits",
@@ -1820,6 +1918,42 @@
         ]
       }
     },
+    "/v1/vendors/{vendorId}/payout-schedule": {
+      "get": {
+        "operationId": "VendorsController_payoutSchedule",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutScheduleStateResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A vendor’s automatic payouts (only the vendor can turn them on)",
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
     "/v1/vendors/{vendorId}/statements/{month}": {
       "get": {
         "operationId": "VendorsController_statement",
@@ -3437,6 +3571,177 @@
           "role"
         ]
       },
+      "PayoutScheduleResponse": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "example": "NGN"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly"
+            ]
+          },
+          "weekday": {
+            "type": "number",
+            "nullable": true,
+            "description": "For weekly: ISO weekday, 1 = Monday"
+          },
+          "minAmount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Smallest amount sent"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "currency",
+          "frequency",
+          "weekday",
+          "minAmount",
+          "updatedAt"
+        ]
+      },
+      "PayoutRunResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "runOn": {
+            "type": "string",
+            "example": "2026-12-15",
+            "description": "The Lagos day it ran for"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "started",
+              "paid",
+              "skipped"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units",
+            "nullable": true
+          },
+          "withdrawalId": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": "below_minimum",
+            "description": "Why nothing was sent"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "runOn",
+          "currency",
+          "status",
+          "amount",
+          "withdrawalId",
+          "reason",
+          "createdAt"
+        ]
+      },
+      "PayoutScheduleStateResponse": {
+        "type": "object",
+        "properties": {
+          "schedule": {
+            "nullable": true,
+            "description": "Null when automatic payouts are off",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PayoutScheduleResponse"
+              }
+            ]
+          },
+          "nextRunAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "runs": {
+            "description": "The last ten runs, newest first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutRunResponse"
+            }
+          }
+        },
+        "required": [
+          "schedule",
+          "nextRunAt",
+          "runs"
+        ]
+      },
+      "SetPayoutScheduleDto": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "NGN",
+              "GHS",
+              "KES",
+              "ZAR",
+              "USD"
+            ],
+            "example": "NGN"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "weekly"
+            ],
+            "description": "Payouts go at 09:00 Lagos time"
+          },
+          "weekday": {
+            "type": "number",
+            "enum": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "description": "For weekly: ISO weekday, 1 = Monday"
+          },
+          "minAmount": {
+            "type": "string",
+            "example": "500000",
+            "description": "Don’t pay out less than this (minor units)"
+          }
+        },
+        "required": [
+          "currency",
+          "frequency",
+          "minAmount"
+        ]
+      },
       "KycCheckSummaryResponse": {
         "type": "object",
         "properties": {
@@ -4867,7 +5172,8 @@
             "type": "string",
             "enum": [
               "payout_account",
-              "manage_security"
+              "manage_security",
+              "auto_payout"
             ],
             "description": "What the token will allow; it works for nothing else"
           },

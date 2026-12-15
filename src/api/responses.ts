@@ -194,6 +194,31 @@ export class StatementResponse {
   @ApiProperty(ISO) generatedAt!: string;
 }
 
+export class PayoutScheduleResponse {
+  @ApiProperty({ example: 'NGN' }) currency!: string;
+  @ApiProperty({ enum: ['daily', 'weekly'] }) frequency!: string;
+  @ApiProperty({ type: Number, nullable: true, description: 'For weekly: ISO weekday, 1 = Monday' }) weekday!: number | null;
+  @ApiProperty({ ...MONEY, description: 'Smallest amount sent' }) minAmount!: string;
+  @ApiProperty(ISO) updatedAt!: string;
+}
+
+export class PayoutRunResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty({ example: '2026-12-15', description: 'The Lagos day it ran for' }) runOn!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty({ enum: ['started', 'paid', 'skipped'] }) status!: string;
+  @ApiProperty({ ...MONEY, type: String, nullable: true }) amount!: string | null;
+  @ApiProperty({ type: String, nullable: true }) withdrawalId!: string | null;
+  @ApiProperty({ type: String, nullable: true, example: 'below_minimum', description: 'Why nothing was sent' }) reason!: string | null;
+  @ApiProperty(ISO) createdAt!: string;
+}
+
+export class PayoutScheduleStateResponse {
+  @ApiProperty({ type: PayoutScheduleResponse, nullable: true, description: 'Null when automatic payouts are off' }) schedule!: PayoutScheduleResponse | null;
+  @ApiProperty(NULLABLE_ISO) nextRunAt!: string | null;
+  @ApiProperty({ type: [PayoutRunResponse], description: 'The last ten runs, newest first' }) runs!: PayoutRunResponse[];
+}
+
 export class FeesMonthResponse {
   @ApiProperty({ example: '2026-11' }) month!: string;
   @ApiProperty({ description: 'Orders paid this month' }) orders!: number;

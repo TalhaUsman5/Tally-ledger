@@ -8,7 +8,19 @@ export interface OutboxRow {
   id: bigint;
   tenant_id: string;
   topic: string;
-  payload: { journalId?: string; kind?: string; vendorId?: string; payoutAccountId?: string; userId?: string; change?: string; from?: number; to?: number };
+  payload: {
+    journalId?: string;
+    kind?: string;
+    vendorId?: string;
+    payoutAccountId?: string;
+    userId?: string;
+    change?: string;
+    from?: number;
+    to?: number;
+    event?: string;
+    reason?: string;
+    schedule?: { currency: string; frequency: string; weekday: number | null; minAmount: string };
+  };
 }
 
 interface Draft {
@@ -45,6 +57,16 @@ const MAX_PUSH_ATTEMPTS = 5;
  * job, outside any database transaction: holding row locks across a network
  * call to Expo would stall the relay whenever Expo is slow.
  */
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** Why an automatic payout didn't go, for the skips a vendor can act on (others, like a quiet day, stay quiet). */
+const AUTO_PAYOUT_SKIPS: Record<string, string> = {
+  payout_account_on_hold: 'Your payout bank account changed recently, so withdrawals are on hold. The next automatic payout goes once the hold ends.',
+  missing_payout_destination: 'There’s no payout bank account to send to. Add one to keep automatic payouts going.',
+  kyc_required: 'Withdrawals need a verified identity (level 1). Verify to keep automatic payouts going.',
+  withdrawal_limit_exceeded: 'Today’s withdrawal limit had already been used.',
+};
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
@@ -62,6 +84,8 @@ export class NotificationsService {
       drafts = await this.draft(sql, row.tenant_id, row.payload.journalId);
     } else if (row.topic === 'vendor.payout_account_changed' && row.payload.payoutAccountId) {
       drafts = await this.draftBankChange(sql, row.tenant_id, row.payload.payoutAccountId);
+    } else if (row.topic === 'vendor.auto_payout' && row.payload.vendorId && row.payload.event) {
+      drafts = await this.draftAutoPayout(sql, row.tenant_id, row.payload.vendorId, row.payload);
     } else if (row.topic === 'vendor.kyc_tier_changed' && row.payload.vendorId && row.payload.to !== undefined) {
       drafts = [draftKycChange(row.payload.vendorId, row.payload.from ?? 0, row.payload.to)];
     }
@@ -106,6 +130,31 @@ export class NotificationsService {
        ON CONFLICT (outbox_id, user_id) DO NOTHING`,
       [row.tenant_id, row.id.toString(), t.title, t.body, { change: row.payload.change, screen: 'profile' }, row.payload.userId],
     );
+  }
+
+  /** Automatic payouts turned on, changed or off (each could be someone else's doing), or a day skipped. */
+  private async draftAutoPayout(sql: Sql, tenantId: string, vendorId: string, p: OutboxRow['payload']): Promise<Draft[]> {
+    const data = { screen: 'payouts' };
+    if (p.event === 'skipped') {
+      const body = p.reason ? AUTO_PAYOUT_SKIPS[p.reason] : undefined;
+      return body ? [{ vendorId, kind: 'auto_payout', title: 'Automatic payout skipped', body, data }] : [];
+    }
+    const t = await sql.one<{ name: string }>(`SELECT name FROM tenants WHERE id = $1`, [tenantId]);
+    if (p.event === 'disabled' || !p.schedule) {
+      return [{ vendorId, kind: 'auto_payout', title: 'Automatic payouts off', body: `Your balance now stays put until you withdraw it. If this wasn’t you, contact ${t.name}.`, data }];
+    }
+    // The schedule as it was when changed (the event carries it): it may have changed again since.
+    const s = p.schedule;
+    const when = s.frequency === 'daily' ? 'Every day' : `Every ${WEEKDAYS[(s.weekday ?? 1) - 1]}`;
+    return [
+      {
+        vendorId,
+        kind: 'auto_payout',
+        title: p.event === 'enabled' ? 'Automatic payouts on' : 'Automatic payouts changed',
+        body: `${when} at 9:00 (Lagos), an available balance of ${formatMinor(BigInt(s.minAmount), s.currency)} or more goes to your payout bank account. If this wasn’t you, contact ${t.name} now.`,
+        data,
+      },
+    ];
   }
 
   /**

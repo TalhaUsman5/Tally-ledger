@@ -5,7 +5,7 @@ A multi-currency **double-entry ledger** for a marketplace, built with **NestJS,
 It is built so that **money cannot be created, lost or moved twice**, even under concurrent requests, client retries, duplicate webhooks, provider timeouts and crashes.
 
 ```
-133 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
+141 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
 ```
 
 ## Highlights
@@ -75,7 +75,7 @@ npm run db:migrate
 npm run db:seed      # demo tenant, API key: sk_dev_marketplace_demo
 npm run dev          # http://localhost:3000, API docs at /docs
 npm run demo         # in another terminal: narrated end-to-end walkthrough
-npm test             # 133 tests against the ledger_test database
+npm test             # 141 tests against the ledger_test database
 ```
 
 By default Paystack runs in **fake mode**: an in-memory double plus `/dev/*` endpoints that simulate the buyer paying and transfers or refunds resolving, delivering properly **signed** webhooks through the real verification path. Set `PAYSTACK_MODE=live` and a test-mode `PAYSTACK_SECRET_KEY` to use the real API.
@@ -130,6 +130,7 @@ All amounts are **integer strings in minor units** (`"2500000"` = ₦25,000.00).
 | GET/POST | `/v1/me/notifications`, `/notifications/read`, `/devices` | In-app feed and push device registration (vendor) |
 | GET | `/v1/me/statements/:month`, `/v1/vendors/:id/statements/:month` | Monthly statement (Lagos time): opening and closing balances and every movement |
 | GET | `/v1/me/exports/transactions`, `/v1/vendors/:id/exports/transactions` | Transactions between two dates as CSV |
+| GET/PUT/DELETE | `/v1/me/payout-schedule`, `GET /v1/vendors/:id/payout-schedule` | Automatic payouts: daily or weekly at 09:00 Lagos, above a minimum. Turning on needs a step-up token |
 | GET | `/v1/ops/fees` | The marketplace's takings by month: sales, refunds, commission, VAT collected, Paystack fees |
 | GET | `/v1/ops/reconciliation`, `/v1/ops/vendors`, `/v1/ops/withdrawals/attention` | Operations views (ops, admin) |
 | GET | `/health/live`, `/health/ready` | Liveness; readiness checks Postgres and reports Redis |

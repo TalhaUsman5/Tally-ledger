@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
-import { BadgeCheck, Bell, ChevronRight, Download, Fingerprint, Landmark, LogOut, Percent, ReceiptText, Timer } from 'lucide-react-native';
+import { BadgeCheck, Bell, CalendarClock, ChevronRight, Download, Fingerprint, Landmark, LogOut, Percent, ReceiptText, Timer } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, Switch, View } from 'react-native';
@@ -9,13 +9,14 @@ import { useAuth } from '@/lib/auth';
 import { biometricPref, biometricsAvailable } from '@/lib/biometrics';
 import { longDate } from '@/lib/dates';
 import { type PushSetup, registerForPush } from '@/lib/notifications';
-import { useProfile } from '@/lib/queries';
+import { usePayoutSchedule, useProfile } from '@/lib/queries';
 import { colors, space } from '@/lib/theme';
 import { Avatar, Button, Card, Notice, Row, Screen, Skeleton, Text } from '@/ui';
 
 export default function Profile() {
   const { signOut } = useAuth();
   const profile = useProfile();
+  const schedule = usePayoutSchedule();
   const [bio, setBio] = useState<{ available: boolean; on: boolean } | null>(null);
   const [push, setPush] = useState<PushSetup | null>(null);
   const [update, setUpdate] = useState<string | null>(null);
@@ -47,6 +48,7 @@ export default function Profile() {
     ? [
         { icon: Landmark, label: 'Payout account', value: payoutAccountLabel(p.payoutAccount) },
         { icon: BadgeCheck, label: 'Verification', value: `Level ${p.kycTier}` },
+        { icon: CalendarClock, label: 'Automatic payouts', value: autoPayoutLabel(schedule.data?.schedule) },
         {
           icon: Percent,
           label: 'Marketplace commission',
@@ -145,3 +147,11 @@ const styles = StyleSheet.create({
   who: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
   setting: { minHeight: 60, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
 });
+
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/** "Off", "Daily", or "Fridays": set on the web, where switching on takes an authenticator code. */
+function autoPayoutLabel(s: { frequency: string; weekday: number | null } | null | undefined): string {
+  if (!s) return 'Off';
+  return s.frequency === 'daily' ? 'Daily, 9:00' : `${WEEKDAYS[(s.weekday ?? 1) - 1]}s, 9:00`;
+}

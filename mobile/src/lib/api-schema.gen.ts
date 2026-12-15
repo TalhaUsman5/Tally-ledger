@@ -137,6 +137,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/payout-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My automatic payouts: the schedule (null when off), when the next one goes, and recent runs */
+        get: operations["MeController_payoutSchedule"];
+        /**
+         * Turn on or change automatic payouts
+         * @description Daily or weekly at 09:00 Lagos time, the available balance (capped by the verification level’s limits) is withdrawn to the payout bank account, if it is at least minAmount. Needs a step-up token for "auto_payout", level 1 and a payout account.
+         */
+        put: operations["MeController_setPayoutSchedule"];
+        post?: never;
+        /** Turn automatic payouts off (no code needed: it only stops money moving) */
+        delete: operations["MeController_removePayoutSchedule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/limits": {
         parameters: {
             query?: never;
@@ -822,6 +844,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/vendors/{vendorId}/payout-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A vendor’s automatic payouts (only the vendor can turn them on) */
+        get: operations["VendorsController_payoutSchedule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/vendors/{vendorId}/statements/{month}": {
         parameters: {
             query?: never;
@@ -1485,6 +1524,76 @@ export interface components {
              */
             vendorId?: string;
         };
+        PayoutScheduleResponse: {
+            /** @example NGN */
+            currency: string;
+            /** @enum {string} */
+            frequency: "daily" | "weekly";
+            /** @description For weekly: ISO weekday, 1 = Monday */
+            weekday: number | null;
+            /**
+             * @description Smallest amount sent
+             * @example 1250000
+             */
+            minAmount: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PayoutRunResponse: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The Lagos day it ran for
+             * @example 2026-12-15
+             */
+            runOn: string;
+            currency: string;
+            /** @enum {string} */
+            status: "started" | "paid" | "skipped";
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            amount: string | null;
+            withdrawalId: string | null;
+            /**
+             * @description Why nothing was sent
+             * @example below_minimum
+             */
+            reason: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        PayoutScheduleStateResponse: {
+            /** @description Null when automatic payouts are off */
+            schedule: components["schemas"]["PayoutScheduleResponse"] | null;
+            /** Format: date-time */
+            nextRunAt: string | null;
+            /** @description The last ten runs, newest first */
+            runs: components["schemas"]["PayoutRunResponse"][];
+        };
+        SetPayoutScheduleDto: {
+            /**
+             * @example NGN
+             * @enum {string}
+             */
+            currency: "NGN" | "GHS" | "KES" | "ZAR" | "USD";
+            /**
+             * @description Payouts go at 09:00 Lagos time
+             * @enum {string}
+             */
+            frequency: "daily" | "weekly";
+            /**
+             * @description For weekly: ISO weekday, 1 = Monday
+             * @enum {number}
+             */
+            weekday?: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+            /**
+             * @description Don’t pay out less than this (minor units)
+             * @example 500000
+             */
+            minAmount: string;
+        };
         KycCheckSummaryResponse: {
             /** @enum {string} */
             outcome: "verified" | "name_mismatch" | "not_found";
@@ -2115,7 +2224,7 @@ export interface components {
              * @description What the token will allow; it works for nothing else
              * @enum {string}
              */
-            purpose: "payout_account" | "manage_security";
+            purpose: "payout_account" | "manage_security" | "auto_payout";
             /**
              * @description A 6-digit code from the authenticator app, or a recovery code (ABCDE-FGHJK)
              * @example 492039
@@ -2741,6 +2850,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    MeController_payoutSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutScheduleStateResponse"];
+                };
+            };
+        };
+    };
+    MeController_setPayoutSchedule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required for signed-in people: a token from POST /v1/security/step-up with purpose "auto_payout". Single use, 5 minutes. */
+                "X-Step-Up-Token"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPayoutScheduleDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutScheduleStateResponse"];
+                };
+            };
+        };
+    };
+    MeController_removePayoutSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutScheduleStateResponse"];
+                };
             };
         };
     };
@@ -3715,6 +3888,27 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorsController_payoutSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayoutScheduleStateResponse"];
+                };
             };
         };
     };

@@ -22,6 +22,13 @@ export interface Allowance {
   usedMonth: bigint;
 }
 
+/** The most one withdrawal could be right now: the tightest of the limits, less what's used. Nothing at level 0. */
+export function availableNow(a: Allowance): bigint {
+  if (a.tier === 0) return 0n;
+  const left = (max: bigint | null, used: bigint) => (max === null ? 0n : max > used ? max - used : 0n);
+  return [a.perWithdrawal ?? 0n, left(a.daily, a.usedDay), left(a.monthly, a.usedMonth)].reduce((m, x) => (x < m ? x : m));
+}
+
 interface AllowanceRow {
   tier: number;
   per_withdrawal: string | null;
@@ -106,7 +113,6 @@ export class KycService {
       const currencies = [];
       for (const currency of SUPPORTED_CURRENCIES) {
         const a = await this.allowance(sql, vendorId, currency);
-        const left = (max: bigint | null, used: bigint) => (max === null ? 0n : max > used ? max - used : 0n);
         currencies.push({
           currency,
           perWithdrawal: a.perWithdrawal?.toString() ?? null,
@@ -115,10 +121,7 @@ export class KycService {
           usedToday: a.usedDay.toString(),
           usedThisMonth: a.usedMonth.toString(),
           // The most one withdrawal could be right now.
-          availableNow: (tier === 0
-            ? 0n
-            : [a.perWithdrawal === null ? 0n : a.perWithdrawal, left(a.daily, a.usedDay), left(a.monthly, a.usedMonth)].reduce((m, x) => (x < m ? x : m))
-          ).toString(),
+          availableNow: availableNow(a).toString(),
         });
       }
       const lastCheck = await sql.maybeOne<{ outcome: string; created_at: Date }>(

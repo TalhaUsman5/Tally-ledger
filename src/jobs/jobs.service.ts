@@ -5,6 +5,7 @@ import { type Alerts, ALERTS } from '../common/alerts.js';
 import { runWithContext } from '../common/context.js';
 import { type AppConfig, CONFIG } from '../config.js';
 import { Database } from '../db/database.js';
+import { AutoPayoutsService } from '../marketplace/auto-payouts.service.js';
 import { PayoutsService } from '../marketplace/payouts.service.js';
 import { ApprovalsService } from '../marketplace/approvals.service.js';
 import { RefundsService } from '../marketplace/refunds.service.js';
@@ -45,6 +46,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     @Inject(WebhooksService) private readonly webhooks: WebhooksService,
     @Inject(PayoutsService) private readonly payouts: PayoutsService,
     @Inject(WithdrawalsService) private readonly withdrawals: WithdrawalsService,
+    @Inject(AutoPayoutsService) private readonly autoPayouts: AutoPayoutsService,
     @Inject(RefundsService) private readonly refunds: RefundsService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(ReconService) private readonly recon: ReconService,
@@ -63,6 +65,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     this.every('outbox', 1_000, () => this.relayOutbox());
     this.every('payouts', 30_000, () => this.payouts.releaseDue());
     this.every('withdrawals', 15_000, () => this.withdrawals.resolveStale());
+    this.every('auto-payouts', 60_000, () => this.autoPayouts.runDue());
     this.every('refunds', 30_000, () => this.refunds.resolveStale());
     this.every('push', 2_000, () => this.notifications.sendPending());
     this.every('push-receipts', 5 * 60_000, () => this.notifications.checkReceipts());

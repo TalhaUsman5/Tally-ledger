@@ -177,7 +177,7 @@ const CODE = /^(\d{6}|[A-Za-z0-9]{5}-?[A-Za-z0-9]{5})$/;
 const readCode = (formData: FormData) => String(formData.get('code') ?? '').trim().replace(/\s+/g, '');
 
 /** Swaps a code from the authenticator app (or a recovery code) for a single-use step-up token. */
-async function stepUp(purpose: 'payout_account' | 'manage_security', code: string): Promise<Record<string, string>> {
+async function stepUp(purpose: 'payout_account' | 'manage_security' | 'auto_payout', code: string): Promise<Record<string, string>> {
   const { token } = await asVendor.post<StepUp>('/v1/security/step-up', { purpose, code });
   return { 'X-Step-Up-Token': token };
 }
@@ -204,6 +204,43 @@ export async function savePayoutAccount(_: ActionState, formData: FormData): Pro
         ? `Saved. For your safety, withdrawals to the new account start ${new Date(payoutAccount.usableFrom).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' })}.`
         : 'Saved. Withdrawals will go to this account.',
     };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// ---- Automatic payouts ---------------------------------------------------------------
+
+/** Turns automatic payouts on or changes them: needs a fresh code, like any change to where money goes. */
+export async function savePayoutSchedule(_: ActionState, formData: FormData): Promise<ActionState> {
+  const currency = String(formData.get('currency') ?? 'NGN');
+  const frequency = String(formData.get('frequency') ?? '');
+  const weekday = Number(formData.get('weekday') ?? 0);
+  const code = readCode(formData);
+  if (!CURRENCIES.has(currency) || (frequency !== 'daily' && frequency !== 'weekly')) return { status: 'error', message: 'Invalid request.' };
+  if (frequency === 'weekly' && !(weekday >= 1 && weekday <= 7)) return { status: 'error', message: 'Choose a day of the week.' };
+  const minAmount = parseMajorInput(String(formData.get('minAmount') ?? ''), currency);
+  if (!minAmount) return { status: 'error', message: 'Enter the smallest amount worth sending.' };
+  if (!CODE.test(code)) return { status: 'error', message: 'Enter the 6-digit code from your authenticator app.' };
+  try {
+    await asVendor.put(
+      '/v1/me/payout-schedule',
+      { currency, frequency, ...(frequency === 'weekly' ? { weekday } : {}), minAmount },
+      await stepUp('auto_payout', code),
+    );
+    refresh();
+    return { status: 'ok', message: 'Saved. Payouts go at 9:00 (Lagos), starting with the next one.' };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Turning them off needs no code: it only stops money moving. */
+export async function turnOffPayoutSchedule(): Promise<ActionState> {
+  try {
+    await asVendor.delete('/v1/me/payout-schedule');
+    refresh();
+    return { status: 'ok', message: 'Automatic payouts are off.' };
   } catch (err) {
     return fail(err);
   }

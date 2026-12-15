@@ -27,8 +27,8 @@ export type Principal =
     };
 
 /** Actions that need a fresh one-time code as well as a session (step-up). */
-export type StepUpPurpose = 'payout_account' | 'manage_security';
-export const STEP_UP_PURPOSES: readonly StepUpPurpose[] = ['payout_account', 'manage_security'];
+export type StepUpPurpose = 'payout_account' | 'manage_security' | 'auto_payout';
+export const STEP_UP_PURPOSES: readonly StepUpPurpose[] = ['payout_account', 'manage_security', 'auto_payout'];
 export const STEP_UP_HEADER = 'X-Step-Up-Token';
 
 export type AppRequest = Request & {
