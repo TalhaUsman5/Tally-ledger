@@ -147,6 +147,53 @@ export class EarningsResponse {
   @ApiProperty({ type: [EarningsMonthResponse] }) months!: EarningsMonthResponse[];
 }
 
+export class StatementBalanceResponse {
+  @ApiProperty(MONEY) available!: string;
+  @ApiProperty(MONEY) pending!: string;
+  @ApiProperty(MONEY) total!: string;
+}
+
+export class StatementLineResponse {
+  @ApiProperty(UUID) journalId!: string;
+  @ApiProperty(ISO) at!: string;
+  @ApiProperty({ example: 'order_settled', description: 'Journal kind' }) kind!: string;
+  @ApiProperty({ example: 'Sale' }) description!: string;
+  @ApiProperty({ type: String, nullable: true, description: 'Order, withdrawal, refund or quote id' }) reference!: string | null;
+  @ApiProperty({ ...MONEY, type: String, nullable: true, description: 'For a sale: what the buyer paid' }) gross!: string | null;
+  @ApiProperty({ ...MONEY, type: String, nullable: true, description: 'For a sale: the commission' }) commission!: string | null;
+  @ApiProperty({ ...MONEY, type: String, nullable: true, description: 'For a sale: VAT on the commission' }) vat!: string | null;
+  @ApiProperty({ ...MONEY, description: 'Signed change to the total balance' }) amount!: string;
+  @ApiProperty({ ...MONEY, description: 'Total balance after this line' }) balance!: string;
+}
+
+export class StatementTotalsResponse {
+  @ApiProperty({ ...MONEY, description: 'Vendor share of sales' }) sales!: string;
+  @ApiProperty({ ...MONEY, description: 'What buyers paid for those sales' }) gross!: string;
+  @ApiProperty(MONEY) commission!: string;
+  @ApiProperty(MONEY) vat!: string;
+  @ApiProperty({ ...MONEY, description: 'Signed: refunds less refunds reversed' }) refunds!: string;
+  @ApiProperty({ ...MONEY, description: 'Signed: withdrawals less returned' }) withdrawals!: string;
+  @ApiProperty({ ...MONEY, description: 'Signed: conversions and adjustments' }) other!: string;
+}
+
+export class StatementVendorResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty() name!: string;
+}
+
+export class StatementResponse {
+  @ApiProperty({ example: '2026-11' }) month!: string;
+  @ApiProperty({ type: StatementVendorResponse }) vendor!: StatementVendorResponse;
+  @ApiProperty() marketplace!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty({ example: 'Africa/Lagos' }) timeZone!: string;
+  @ApiProperty({ type: StatementBalanceResponse }) opening!: StatementBalanceResponse;
+  @ApiProperty({ type: StatementBalanceResponse, description: 'Opening plus every line' }) closing!: StatementBalanceResponse;
+  @ApiProperty({ type: StatementTotalsResponse }) totals!: StatementTotalsResponse;
+  @ApiProperty({ type: [StatementLineResponse] }) lines!: StatementLineResponse[];
+  @ApiProperty(ISO) generatedAt!: string;
+}
+
 export class FeesMonthResponse {
   @ApiProperty({ example: '2026-11' }) month!: string;
   @ApiProperty({ description: 'Orders paid this month' }) orders!: number;

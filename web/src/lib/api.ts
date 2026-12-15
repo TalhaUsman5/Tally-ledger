@@ -120,6 +120,8 @@ export type RecoveryCodes = Schemas['RecoveryCodesResponse'];
 export type StepUp = Schemas['StepUpResponse'];
 export type Limits = Schemas['LimitsResponse'];
 export type CurrencyLimit = Schemas['CurrencyLimitResponse'];
+export type Statement = Schemas['StatementResponse'];
+export type StatementLine = Schemas['StatementLineResponse'];
 
 // ---- Typed reads ------------------------------------------------------------
 
@@ -140,6 +142,8 @@ export const me = {
   banks: () => asVendor.get<Schemas['BankListResponse']>('/v1/banks'),
   security: () => asVendor.get<SecurityState>('/v1/security'),
   limits: () => asVendor.get<Limits>('/v1/me/limits'),
+  statement: (month: string, currency: string) =>
+    asVendor.get<Statement>(`/v1/me/statements/${encodeURIComponent(month)}?currency=${encodeURIComponent(currency)}`),
 };
 
 export const platform = {

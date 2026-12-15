@@ -1,4 +1,4 @@
-import { BadgeCheck, Bell, ChevronRight, CircleHelp, KeyRound, Landmark, LogOut, Percent, ShieldCheck, Timer } from 'lucide-react';
+import { BadgeCheck, Bell, ChevronRight, CircleHelp, FileText, KeyRound, Landmark, LogOut, Percent, ShieldCheck, Timer } from 'lucide-react';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { signOut } from '@/app/actions';
@@ -29,6 +29,7 @@ async function Profile() {
   const rows = [
     { icon: Landmark, label: 'Payout account', value: payoutAccountLabel(vendor.payoutAccount), href: '/payout-account' },
     { icon: BadgeCheck, label: 'Verification', value: `Level ${vendor.kycTier}`, href: '/verification' },
+    { icon: FileText, label: 'Statements', value: 'Monthly and CSV', href: '/statements' },
     { icon: KeyRound, label: 'Sign-in security', value: security.authenticator ? 'Authenticator app on' : 'Not set up', href: '/security' },
     {
       icon: Percent,

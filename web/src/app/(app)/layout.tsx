@@ -15,8 +15,8 @@ export default function AppLayout({ children }: LayoutProps<'/'>) {
           </Suspense>
         }
       />
-      <main className="min-w-0 flex-1 px-4 pt-6 pb-28 sm:px-6 lg:px-10 lg:pt-10 lg:pb-12">
-        <div className="mx-auto max-w-md lg:max-w-5xl">{children}</div>
+      <main className="min-w-0 flex-1 px-4 pt-6 pb-28 sm:px-6 lg:px-10 lg:pt-10 lg:pb-12 print:p-0">
+        <div className="mx-auto max-w-md lg:max-w-5xl print:max-w-none">{children}</div>
       </main>
       <BottomTabs />
     </div>

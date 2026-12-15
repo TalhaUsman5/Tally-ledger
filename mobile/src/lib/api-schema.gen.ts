@@ -255,6 +255,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/statements/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My account statement for a month (YYYY-MM, Lagos time): opening and closing balances and every movement */
+        get: operations["MeController_statement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/exports/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My transactions between two dates (inclusive, Lagos time, at most a year) as CSV */
+        get: operations["MeController_exportTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/payout-account": {
         parameters: {
             query?: never;
@@ -780,6 +814,40 @@ export interface paths {
         };
         /** Withdrawals whose outcome is unknown or that have been in flight for over an hour */
         get: operations["OpsController_attention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/vendors/{vendorId}/statements/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A vendor’s account statement for a month (YYYY-MM, Lagos time) */
+        get: operations["VendorsController_statement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/vendors/{vendorId}/exports/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A vendor’s transactions between two dates (inclusive, Lagos time, at most a year) as CSV */
+        get: operations["VendorsController_exportTransactions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1708,6 +1776,121 @@ export interface components {
         };
         PayoutsResponse: {
             data: components["schemas"]["PayoutHoldResponse"][];
+        };
+        StatementVendorResponse: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        StatementBalanceResponse: {
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            available: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            pending: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            total: string;
+        };
+        StatementTotalsResponse: {
+            /**
+             * @description Vendor share of sales
+             * @example 1250000
+             */
+            sales: string;
+            /**
+             * @description What buyers paid for those sales
+             * @example 1250000
+             */
+            gross: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            commission: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            vat: string;
+            /**
+             * @description Signed: refunds less refunds reversed
+             * @example 1250000
+             */
+            refunds: string;
+            /**
+             * @description Signed: withdrawals less returned
+             * @example 1250000
+             */
+            withdrawals: string;
+            /**
+             * @description Signed: conversions and adjustments
+             * @example 1250000
+             */
+            other: string;
+        };
+        StatementLineResponse: {
+            /** Format: uuid */
+            journalId: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description Journal kind
+             * @example order_settled
+             */
+            kind: string;
+            /** @example Sale */
+            description: string;
+            /** @description Order, withdrawal, refund or quote id */
+            reference: string | null;
+            /**
+             * @description For a sale: what the buyer paid
+             * @example 1250000
+             */
+            gross: string | null;
+            /**
+             * @description For a sale: the commission
+             * @example 1250000
+             */
+            commission: string | null;
+            /**
+             * @description For a sale: VAT on the commission
+             * @example 1250000
+             */
+            vat: string | null;
+            /**
+             * @description Signed change to the total balance
+             * @example 1250000
+             */
+            amount: string;
+            /**
+             * @description Total balance after this line
+             * @example 1250000
+             */
+            balance: string;
+        };
+        StatementResponse: {
+            /** @example 2026-11 */
+            month: string;
+            vendor: components["schemas"]["StatementVendorResponse"];
+            marketplace: string;
+            currency: string;
+            /** @example Africa/Lagos */
+            timeZone: string;
+            opening: components["schemas"]["StatementBalanceResponse"];
+            /** @description Opening plus every line */
+            closing: components["schemas"]["StatementBalanceResponse"];
+            totals: components["schemas"]["StatementTotalsResponse"];
+            lines: components["schemas"]["StatementLineResponse"][];
+            /** Format: date-time */
+            generatedAt: string;
         };
         PayoutAccountStateResponse: {
             payoutAccount: components["schemas"]["PayoutAccountResponse"] | null;
@@ -2706,6 +2889,50 @@ export interface operations {
             };
         };
     };
+    MeController_statement: {
+        parameters: {
+            query?: {
+                currency?: string;
+            };
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementResponse"];
+                };
+            };
+        };
+    };
+    MeController_exportTransactions: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                currency?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     MeController_payoutAccount: {
         parameters: {
             query?: never;
@@ -3479,6 +3706,53 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    VendorsController_statement: {
+        parameters: {
+            query?: {
+                currency?: string;
+            };
+            header?: never;
+            path: {
+                vendorId: string;
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementResponse"];
+                };
+            };
+        };
+    };
+    VendorsController_exportTransactions: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                currency?: string;
+            };
+            header?: never;
+            path: {
+                vendorId: string;
+            };
             cookie?: never;
         };
         requestBody?: never;

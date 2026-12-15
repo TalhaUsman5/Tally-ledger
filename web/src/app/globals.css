@@ -105,3 +105,17 @@ body {
     transform: translate(-50%, -50%);
   }
 }
+
+/* Printing (statements): plain white pages with sensible margins. "Save as PDF" in the
+   print dialog is the PDF export, so there's no PDF library on the server. */
+@media print {
+  @page {
+    margin: 14mm 12mm;
+  }
+  body {
+    background: white !important;
+  }
+  .statement {
+    font-size: 11px;
+  }
+}

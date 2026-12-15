@@ -1,6 +1,17 @@
-import { Body, Controller, DefaultValuePipe, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { KycTierResponse, LimitsResponse, OrderResponse, PayoutAccountStateResponse, SetPayoutAccountResponse, StatusHistoryResponse } from './responses.js';
+import { Body, Controller, DefaultValuePipe, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import {
+  KycTierResponse,
+  LimitsResponse,
+  OrderResponse,
+  PayoutAccountStateResponse,
+  SetPayoutAccountResponse,
+  StatementResponse,
+  StatusHistoryResponse,
+} from './responses.js';
+import { sendStatementCsv } from './statements.js';
+import { StatementsService } from '../marketplace/statements.service.js';
 import { Errors } from '../common/errors.js';
 import { CurrentTenant, Idempotent, IdempotencyKey, type Tenant } from '../common/http.js';
 import { isCurrency, parseMinor } from '../common/money.js';
@@ -41,7 +52,40 @@ export class VendorsController {
     @Inject(PortalService) private readonly portal: PortalService,
     @Inject(PayoutAccountsService) private readonly payoutAccounts: PayoutAccountsService,
     @Inject(KycService) private readonly kyc: KycService,
+    @Inject(StatementsService) private readonly statements: StatementsService,
   ) {}
+
+  @Get(':vendorId/statements/:month')
+  @ApiOperation({ summary: 'A vendor’s account statement for a month (YYYY-MM, Lagos time)' })
+  @ApiQuery({ name: 'currency', required: false })
+  @ApiOkResponse({ type: StatementResponse })
+  statement(
+    @CurrentTenant() tenant: Tenant,
+    @Param('vendorId', uuid) vendorId: string,
+    @Param('month') month: string,
+    @Query('currency', new DefaultValuePipe('NGN')) currency: string,
+  ): Promise<StatementResponse> {
+    if (!isCurrency(currency)) throw Errors.validation('Unsupported currency');
+    return this.statements.month(tenant.id, vendorId, currency, month);
+  }
+
+  @Get(':vendorId/exports/transactions')
+  @ApiOperation({ summary: 'A vendor’s transactions between two dates (inclusive, Lagos time, at most a year) as CSV' })
+  @ApiQuery({ name: 'from', example: '2026-11-01' })
+  @ApiQuery({ name: 'to', example: '2026-11-30' })
+  @ApiQuery({ name: 'currency', required: false })
+  @ApiProduces('text/csv')
+  async exportTransactions(
+    @CurrentTenant() tenant: Tenant,
+    @Param('vendorId', uuid) vendorId: string,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('currency', new DefaultValuePipe('NGN')) currency: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<string> {
+    if (!isCurrency(currency)) throw Errors.validation('Unsupported currency');
+    return sendStatementCsv(res, await this.statements.range(tenant.id, vendorId, currency, String(from ?? ''), String(to ?? '')));
+  }
 
   @Get(':vendorId/limits')
   @ApiOperation({ summary: "A vendor's verification level, withdrawal limits, and what's left of them" })

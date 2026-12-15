@@ -1,5 +1,6 @@
-import { Body, Controller, DefaultValuePipe, Delete, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, DefaultValuePipe, Delete, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { AuditService } from '../audit/audit.service.js';
 import { RateLimiter } from '../auth/rate-limiter.js';
 import { Errors } from '../common/errors.js';
@@ -11,6 +12,8 @@ import { BooksService } from '../ledger/books.service.js';
 import { FxService } from '../marketplace/fx.service.js';
 import { ApprovalsService } from '../marketplace/approvals.service.js';
 import { PortalService } from '../marketplace/portal.service.js';
+import { StatementsService } from '../marketplace/statements.service.js';
+import { sendStatementCsv } from './statements.js';
 import { KycService } from '../marketplace/kyc.service.js';
 import { PayoutAccountsService } from '../marketplace/payout-accounts.service.js';
 import { MACHINES } from '../marketplace/state-machines.js';
@@ -56,6 +59,7 @@ import {
   LimitsResponse,
   PayoutAccountStateResponse,
   SetPayoutAccountResponse,
+  StatementResponse,
   WebhookEventResponse,
   WebhookListResponse,
   WithdrawalListResponse,
@@ -85,6 +89,7 @@ export class MeController {
     @Inject(PayoutAccountsService) private readonly payoutAccounts: PayoutAccountsService,
     @Inject(StepUpService) private readonly stepUp: StepUpService,
     @Inject(KycService) private readonly kyc: KycService,
+    @Inject(StatementsService) private readonly statements: StatementsService,
   ) {}
 
   @Get('limits')
@@ -158,6 +163,36 @@ export class MeController {
   @ApiOkResponse({ type: PayoutsResponse })
   payouts(@CurrentUser() me: UserPrincipal): Promise<PayoutsResponse> {
     return this.portal.payouts(me.tenant.id, me.vendorId!);
+  }
+
+  @Get('statements/:month')
+  @ApiOperation({ summary: 'My account statement for a month (YYYY-MM, Lagos time): opening and closing balances and every movement' })
+  @ApiQuery({ name: 'currency', required: false })
+  @ApiOkResponse({ type: StatementResponse })
+  statement(
+    @CurrentUser() me: UserPrincipal,
+    @Param('month') month: string,
+    @Query('currency', new DefaultValuePipe('NGN')) currency: string,
+  ): Promise<StatementResponse> {
+    if (!isCurrency(currency)) throw Errors.validation('Unsupported currency');
+    return this.statements.month(me.tenant.id, me.vendorId!, currency, month);
+  }
+
+  @Get('exports/transactions')
+  @ApiOperation({ summary: 'My transactions between two dates (inclusive, Lagos time, at most a year) as CSV' })
+  @ApiQuery({ name: 'from', example: '2026-11-01' })
+  @ApiQuery({ name: 'to', example: '2026-11-30' })
+  @ApiQuery({ name: 'currency', required: false })
+  @ApiProduces('text/csv')
+  async exportTransactions(
+    @CurrentUser() me: UserPrincipal,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('currency', new DefaultValuePipe('NGN')) currency: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<string> {
+    if (!isCurrency(currency)) throw Errors.validation('Unsupported currency');
+    return sendStatementCsv(res, await this.statements.range(me.tenant.id, me.vendorId!, currency, String(from ?? ''), String(to ?? '')));
   }
 
   @Get('payout-account')

@@ -630,3 +630,30 @@ The Paystack fee (₦150) is still the marketplace's cost, not the vendor's.
   ledger figures by journal date, with net revenue = commission − Paystack fees.
 - **Not built:** remitting VAT (a monthly journal from `vat_payable` to the bank when paid), VAT
   invoices to vendors, and Withholding Tax.
+
+## 28. Statements and exports
+
+[`src/marketplace/statements.service.ts`](../src/marketplace/statements.service.ts),
+web: [`/statements`](../web/src/app/(app)/statements/page.tsx),
+[`/statements/[month]`](../web/src/app/(app)/statements/[month]/page.tsx),
+[`/statements/export`](../web/src/app/(app)/statements/export/route.ts).
+
+- **From the ledger, so it adds up.** The opening balance is the sum of the vendor's postings
+  dated before the period; each line is one journal's effect on the vendor's wallets; the closing
+  balance is opening plus lines. A test checks that it equals the live balance, and that a later
+  period opens where the earlier one closed. Sales are itemised from their payout hold (sale,
+  commission, VAT, share).
+- **Lagos time.** A vendor's "November" is November in Lagos (UTC+1, no daylight saving): the
+  bounds are computed in Postgres with `AT TIME ZONE 'Africa/Lagos'`, and CSV dates are Lagos time.
+- **Monthly statement:** `GET /v1/me/statements/:month` (and `/v1/vendors/:id/statements/:month`
+  for the marketplace). The web page is styled for printing; the browser's "Save as PDF" makes the
+  PDF, so there's no PDF library on the server.
+- **CSV for any dates** up to a year apart: `GET /v1/me/exports/transactions?from&to`. Amounts are
+  in major units so a spreadsheet adds them up; opening and closing balance rows bracket the lines.
+  Text cells that a spreadsheet would run as a formula (`=`, `+`, `-`, `@`) are prefixed with `'`.
+  The web app's route handler streams the file through as the vendor, so the token never reaches
+  the browser and the form works without JavaScript.
+- **Bounded.** More than 10,000 lines answers `422 statement_too_large` (choose a shorter period)
+  rather than building an unbounded file in memory. Streaming with a cursor is the next step if
+  vendors outgrow that.
+

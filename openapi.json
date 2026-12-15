@@ -444,6 +444,97 @@
         ]
       }
     },
+    "/v1/me/statements/{month}": {
+      "get": {
+        "operationId": "MeController_statement",
+        "parameters": [
+          {
+            "name": "month",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My account statement for a month (YYYY-MM, Lagos time): opening and closing balances and every movement",
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/exports/transactions": {
+      "get": {
+        "operationId": "MeController_exportTransactions",
+        "parameters": [
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "2026-11-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "2026-11-30",
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My transactions between two dates (inclusive, Lagos time, at most a year) as CSV",
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
     "/v1/me/payout-account": {
       "get": {
         "operationId": "MeController_payoutAccount",
@@ -1726,6 +1817,113 @@
         "summary": "Withdrawals whose outcome is unknown or that have been in flight for over an hour",
         "tags": [
           "ops (staff)"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/statements/{month}": {
+      "get": {
+        "operationId": "VendorsController_statement",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "month",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A vendor’s account statement for a month (YYYY-MM, Lagos time)",
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/exports/transactions": {
+      "get": {
+        "operationId": "VendorsController_exportTransactions",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "2026-11-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "example": "2026-11-30",
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A vendor’s transactions between two dates (inclusive, Lagos time, at most a year) as CSV",
+        "tags": [
+          "vendors"
         ]
       }
     },
@@ -3882,6 +4080,221 @@
         },
         "required": [
           "data"
+        ]
+      },
+      "StatementVendorResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "StatementBalanceResponse": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "pending": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "total": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          }
+        },
+        "required": [
+          "available",
+          "pending",
+          "total"
+        ]
+      },
+      "StatementTotalsResponse": {
+        "type": "object",
+        "properties": {
+          "sales": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Vendor share of sales"
+          },
+          "gross": {
+            "type": "string",
+            "example": "1250000",
+            "description": "What buyers paid for those sales"
+          },
+          "commission": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "vat": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "refunds": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Signed: refunds less refunds reversed"
+          },
+          "withdrawals": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Signed: withdrawals less returned"
+          },
+          "other": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Signed: conversions and adjustments"
+          }
+        },
+        "required": [
+          "sales",
+          "gross",
+          "commission",
+          "vat",
+          "refunds",
+          "withdrawals",
+          "other"
+        ]
+      },
+      "StatementLineResponse": {
+        "type": "object",
+        "properties": {
+          "journalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "kind": {
+            "type": "string",
+            "example": "order_settled",
+            "description": "Journal kind"
+          },
+          "description": {
+            "type": "string",
+            "example": "Sale"
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true,
+            "description": "Order, withdrawal, refund or quote id"
+          },
+          "gross": {
+            "type": "string",
+            "example": "1250000",
+            "description": "For a sale: what the buyer paid",
+            "nullable": true
+          },
+          "commission": {
+            "type": "string",
+            "example": "1250000",
+            "description": "For a sale: the commission",
+            "nullable": true
+          },
+          "vat": {
+            "type": "string",
+            "example": "1250000",
+            "description": "For a sale: VAT on the commission",
+            "nullable": true
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Signed change to the total balance"
+          },
+          "balance": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Total balance after this line"
+          }
+        },
+        "required": [
+          "journalId",
+          "at",
+          "kind",
+          "description",
+          "reference",
+          "gross",
+          "commission",
+          "vat",
+          "amount",
+          "balance"
+        ]
+      },
+      "StatementResponse": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "vendor": {
+            "$ref": "#/components/schemas/StatementVendorResponse"
+          },
+          "marketplace": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string",
+            "example": "Africa/Lagos"
+          },
+          "opening": {
+            "$ref": "#/components/schemas/StatementBalanceResponse"
+          },
+          "closing": {
+            "description": "Opening plus every line",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StatementBalanceResponse"
+              }
+            ]
+          },
+          "totals": {
+            "$ref": "#/components/schemas/StatementTotalsResponse"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementLineResponse"
+            }
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "month",
+          "vendor",
+          "marketplace",
+          "currency",
+          "timeZone",
+          "opening",
+          "closing",
+          "totals",
+          "lines",
+          "generatedAt"
         ]
       },
       "PayoutAccountStateResponse": {
