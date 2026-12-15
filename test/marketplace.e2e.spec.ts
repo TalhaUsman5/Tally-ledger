@@ -174,9 +174,9 @@ describe('withdrawal failure modes', () => {
 
     const service = t.app.get(WithdrawalsService);
     expect((await service.syncFromProvider(w.body.id))!.status).toBe('unknown'); // Paystack: pending
-    t.fake.setTransferStatus(w.body.id, 'success');
+    await t.fake.setTransferStatus(w.body.id, 'success');
     expect((await service.syncFromProvider(w.body.id))!.status).toBe('completed');
-    expect(t.fake.transfers.size).toBeGreaterThan(0);
+    expect(await t.fake.transfer(w.body.id)).not.toBeNull();
     await c.expectReconciled();
   });
 
@@ -188,7 +188,7 @@ describe('withdrawal failure modes', () => {
     expect(w.body.status).toBe('unknown');
     const synced = await t.app.get(WithdrawalsService).syncFromProvider(w.body.id);
     expect(synced!.status).toBe('transfer_pending');
-    expect(t.fake.transfers.has(w.body.id)).toBe(true);
+    expect(await t.fake.transfer(w.body.id)).not.toBeNull();
   });
 
   it('definite rejection: releases the hold', async () => {

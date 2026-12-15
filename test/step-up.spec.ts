@@ -57,7 +57,7 @@ describe('one-time codes (RFC 4226 / 6238)', () => {
 /** A vendor login with ₦0 and a bank account the fake bank knows. */
 async function vendor(c: Client) {
   const v = await c.post('/v1/vendors', { name: 'Kemi Prints', kycTier: 1 }, null).expect(201);
-  t.fake.registerAccount('057', '2034567891', 'KEMI ADEYEMI');
+  await t.fake.registerAccount('057', '2034567891', 'KEMI ADEYEMI');
   return { vendorId: v.body.id as string, me: await c.user(v.body.id) };
 }
 const ACCOUNT = { bankCode: '057', accountNumber: '2034567891', accountName: 'Kemi Adeyemi' };

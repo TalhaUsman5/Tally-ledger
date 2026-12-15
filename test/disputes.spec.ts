@@ -190,7 +190,7 @@ describe('answering a dispute', () => {
 
     const answered = await staff.post(`/v1/ops/disputes/${d.id}/respond`, { decision: 'contest', message: 'Delivered and signed for.' }).expect(200);
     expect(answered.body).toMatchObject({ status: 'open', response: 'contested', providerStatus: 'awaiting-bank-feedback' });
-    expect(t.fake.disputes.get(pid)?.evidence).toMatchObject({ customerName: 'Chiamaka Obi' });
+    expect((await t.fake.dispute(pid))?.evidence).toMatchObject({ customerName: 'Chiamaka Obi' });
 
     expect((await u.put(`/v1/me/disputes/${d.id}/evidence`, evidence).expect(409)).body.error.code).toBe('dispute_answered');
     await staff.post(`/v1/ops/disputes/${d.id}/respond`, { decision: 'accept', message: 'Changed our mind.' }).expect(409);
@@ -238,7 +238,7 @@ describe('dispute webhooks', () => {
     const c = await Client.forNewTenant(t, RATES);
     const reference = `ord-stranger-${Date.now()}`;
     await t.fake.initializeCharge({ email: 'x@example.com', amount: 50_000n, currency: 'NGN', reference });
-    t.fake.completeCharge(reference);
+    await t.fake.completeCharge(reference);
     const res = await c.dev(`/paystack/charges/${reference}/dispute`).expect(200);
     await t.jobs.runAllOnce();
     const exception = await t.db.sql.maybeOne(`SELECT tenant_id FROM recon_exceptions WHERE kind = 'dispute_unknown_charge' AND reference = $1`, [

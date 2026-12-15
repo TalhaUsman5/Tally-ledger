@@ -34,7 +34,7 @@ export class DevController {
   @ApiOperation({ summary: 'Simulate the buyer paying, then deliver charge.success' })
   @ApiBody({ schema: { properties: { deliveries: { type: 'integer', default: 1 } } }, required: false })
   async chargeSucceeded(@Param('reference') reference: string, @Body() body: { deliveries?: number }) {
-    const charge = this.fake().completeCharge(reference);
+    const charge = await this.fake().completeCharge(reference);
     return this.deliver(
       'charge.success',
       { id: Number(reference.replace(/\D/g, '').slice(0, 9)) || 1, reference, status: 'success', amount: Number(charge.amount), currency: charge.currency, fees: Number(charge.fees) },
@@ -48,7 +48,7 @@ export class DevController {
   @ApiOperation({ summary: 'Simulate a transfer outcome (success | failed | reversed), then deliver the webhook' })
   async transfer(@Param('reference') reference: string, @Param('status') status: string, @Body() body: { deliveries?: number }) {
     if (!['success', 'failed', 'reversed'].includes(status)) throw new AppError(400, 'validation_error', 'bad status');
-    this.fake().setTransferStatus(reference, status);
+    await this.fake().setTransferStatus(reference, status);
     return this.deliver(`transfer.${status}`, { reference, status }, body?.deliveries);
   }
 
@@ -58,7 +58,7 @@ export class DevController {
   @ApiOperation({ summary: 'Simulate a refund outcome (processed | failed), then deliver the webhook' })
   async refund(@Param('refundId') refundId: string, @Param('status') status: string, @Body() body: { deliveries?: number }) {
     if (!['processed', 'failed'].includes(status)) throw new AppError(400, 'validation_error', 'bad status');
-    this.fake().setRefundStatus(refundId, status);
+    await this.fake().setRefundStatus(refundId, status);
     return this.deliver(`refund.${status}`, { id: refundId, status }, body?.deliveries);
   }
 
@@ -71,7 +71,7 @@ export class DevController {
     if (body?.amount !== undefined && !/^[1-9][0-9]{0,15}$/.test(String(body.amount))) throw new AppError(400, 'validation_error', 'bad amount');
     let id: string;
     try {
-      id = this.fake().openDispute(reference, { amount: body?.amount ? BigInt(body.amount) : undefined, reason: body?.reason?.slice(0, 50) });
+      id = await this.fake().openDispute(reference, { amount: body?.amount ? BigInt(body.amount) : undefined, reason: body?.reason?.slice(0, 50) });
     } catch (err) {
       throw new AppError(404, 'not_found', (err as Error).message);
     }
@@ -90,7 +90,7 @@ export class DevController {
       : null;
     const disputeId = ours?.provider_dispute_id ?? id;
     try {
-      this.fake().resolveDispute(disputeId, outcome);
+      await this.fake().resolveDispute(disputeId, outcome);
     } catch (err) {
       throw new AppError(404, 'not_found', (err as Error).message);
     }
@@ -105,7 +105,7 @@ export class DevController {
   async settle(@Body() body: { on?: string }) {
     const on = body?.on ?? new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
     if (!/^\d{4}-\d{2}-\d{2}$/.test(on)) throw new AppError(400, 'validation_error', 'on must be YYYY-MM-DD');
-    const made = this.fake().settle(on);
+    const made = await this.fake().settle(on);
     const synced = await this.settlements.sync({ from: on, to: on });
     return { settlements: made.map((s) => ({ settlementId: s.settlementId, currency: s.currency, amount: s.amount.toString(), lines: s.lines.length })), ...synced };
   }

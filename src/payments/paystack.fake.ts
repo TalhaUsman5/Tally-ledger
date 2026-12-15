@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { FAKE_PAYSTACK_SECRET } from '../config.js';
+import { type FakeKind, type FakeStore, MemoryFakeStore } from './fake-store.js';
 import { parsePaystackWebhook, paystackChargeState, paystackDisputeState, paystackRefundState, paystackTransferState } from './paystack.js';
 import {
   type Bank,
@@ -37,6 +38,7 @@ export const FAKE_BANKS: Bank[] = [
 export const GIVEN = ['ADAEZE', 'BABATUNDE', 'CHIOMA', 'DAVID', 'EMEKA', 'FUNMILAYO', 'GRACE', 'HAUWA', 'IFEANYI', 'JUMOKE'];
 export const FAMILY = ['ADEYEMI', 'BELLO', 'CHUKWU', 'DANJUMA', 'EZE', 'FASHOLA', 'GARBA', 'HASSAN', 'IBRAHIM', 'OKAFOR'];
 
+
 interface FakeCharge {
   reference: string;
   status: string;
@@ -47,7 +49,19 @@ interface FakeCharge {
   tenantId: string | null;
 }
 
-interface FakeDispute {
+interface FakeTransfer {
+  status: string;
+  transferCode: string;
+  amount: bigint;
+}
+
+interface FakeRefund {
+  status: string;
+  chargeReference: string;
+  amount: bigint;
+}
+
+export interface FakeDispute {
   chargeReference: string;
   amount: bigint;
   currency: string;
@@ -60,33 +74,30 @@ interface FakeDispute {
 }
 
 /**
- * In-memory stand-in for Paystack, for local runs and tests. It keeps the
+ * Stand-in for Paystack, for local runs, tests and the demo. It keeps the
  * properties the design depends on: transfer references are unique, and
  * verify endpoints report the provider's view of the truth. It stores
  * Paystack's own status words and translates them with the real adapter's
  * functions, and checks webhooks with the real parser, so tests exercise the
  * translation too.
+ *
+ * Its state lives in a FakeStore (fake-store.ts): in memory by default, in
+ * Postgres when the app runs it, so the API and the worker share one fake.
+ * Injected faults stay in this process: they are for tests.
  */
 export class FakePaystack implements PaymentProvider {
   readonly name = 'paystack';
-  readonly charges = new Map<string, FakeCharge>();
-  readonly transfers = new Map<string, { status: string; transferCode: string; amount: bigint }>();
-  readonly refunds = new Map<string, { status: string; chargeReference: string; amount: bigint }>();
-  readonly disputes = new Map<string, FakeDispute>();
-  /** Paid out so far, newest last. Tests may tamper with one to make a break. */
-  readonly settlements: ProviderSettlement[] = [];
-  /** Charges, refunds and lost disputes already in a settlement ('charge:<ref>', ...). */
-  private readonly settled = new Set<string>();
   /**
-   * Dispute and settlement ids. Each fake starts somewhere random: several
-   * fakes (one per test file) share a database, where these ids are unique.
+   * Dispute, refund and settlement ids. Each fake starts somewhere random: test
+   * files share a database, where these ids are unique; a clash is retried.
    */
   private nextId = 7_000_000_000 + Math.floor(Math.random() * 1_000_000) * 1_000;
-  /** bankCode:accountNumber -> holder's name, for accounts a test sets up. */
-  readonly accounts = new Map<string, string>();
   private readonly faults = new Map<Operation, Fault>();
 
-  constructor(private readonly secretKey = FAKE_PAYSTACK_SECRET) {}
+  constructor(
+    private readonly secretKey = FAKE_PAYSTACK_SECRET,
+    readonly store: FakeStore = new MemoryFakeStore(),
+  ) {}
 
   /** Makes the next call to `op` misbehave once. */
   injectFault(op: Operation, fault: Fault): void {
@@ -94,39 +105,56 @@ export class FakePaystack implements PaymentProvider {
   }
 
   /** Simulates the buyer paying. Fees default to 1.5%, capped at 200000 minor units. */
-  completeCharge(reference: string, fees?: bigint): FakeCharge {
-    const charge = this.charges.get(reference);
+  async completeCharge(reference: string, fees?: bigint): Promise<FakeCharge> {
+    const charge = await this.store.change<FakeCharge>('charge', reference, (c) => {
+      c.status = 'success';
+      c.fees = fees ?? [(c.amount * 150n) / 10_000n, 200_000n].reduce((a, b) => (a < b ? a : b));
+    });
     if (!charge) throw new Error(`fake paystack: no transaction ${reference}`);
-    charge.status = 'success';
-    charge.fees = fees ?? [(charge.amount * 150n) / 10_000n, 200_000n].reduce((a, b) => (a < b ? a : b));
     return charge;
   }
 
   /** Makes resolveAccount answer with this name for this account. */
-  registerAccount(bankCode: string, accountNumber: string, accountName: string): void {
-    this.accounts.set(`${bankCode}:${accountNumber}`, accountName);
+  async registerAccount(bankCode: string, accountNumber: string, accountName: string): Promise<void> {
+    await this.store.put('account', `${bankCode}:${accountNumber}`, { accountName });
   }
 
   /** Paystack's own words: success, failed, reversed, otp, ... */
-  setTransferStatus(reference: string, status: string): void {
-    const transfer = this.transfers.get(reference);
+  async setTransferStatus(reference: string, status: string): Promise<void> {
+    const transfer = await this.store.change<FakeTransfer>('transfer', reference, (t) => {
+      t.status = status;
+    });
     if (!transfer) throw new Error(`fake paystack: no transfer ${reference}`);
-    transfer.status = status;
   }
 
   /** Paystack's own words: processed, failed, needs-attention, ... */
-  setRefundStatus(refundId: string, status: string): void {
-    const refund = this.refunds.get(refundId);
+  async setRefundStatus(refundId: string, status: string): Promise<void> {
+    const refund = await this.store.change<FakeRefund>('refund', refundId, (r) => {
+      r.status = status;
+    });
     if (!refund) throw new Error(`fake paystack: no refund ${refundId}`);
-    refund.status = status;
+  }
+
+  /** The transfer as the fake holds it, or null: for tests. */
+  transfer(reference: string): Promise<FakeTransfer | null> {
+    return this.store.get<FakeTransfer>('transfer', reference);
+  }
+
+  /** The dispute as the fake holds it, evidence included, or null: for tests. */
+  dispute(disputeId: string): Promise<FakeDispute | null> {
+    return this.store.get<FakeDispute>('dispute', disputeId);
+  }
+
+  /** Records a settlement as if Paystack had paid it. Tests use it to make a break. */
+  async addSettlement(settlement: ProviderSettlement): Promise<void> {
+    await this.store.put('settlement', settlement.settlementId, settlement);
   }
 
   /** The buyer's bank disputes a paid charge. Returns the dispute's id. */
-  openDispute(chargeReference: string, opts: { amount?: bigint; reason?: string } = {}): string {
-    const charge = this.charges.get(chargeReference);
+  async openDispute(chargeReference: string, opts: { amount?: bigint; reason?: string } = {}): Promise<string> {
+    const charge = await this.store.get<FakeCharge>('charge', chargeReference);
     if (!charge || charge.status !== 'success') throw new Error(`fake paystack: no paid transaction ${chargeReference}`);
-    const id = String(this.nextId++);
-    this.disputes.set(id, {
+    return this.addWithNewId('dispute', {
       chargeReference,
       amount: opts.amount ?? charge.amount,
       currency: charge.currency,
@@ -135,131 +163,133 @@ export class FakePaystack implements PaymentProvider {
       category: opts.reason ?? 'fraud',
       dueAt: new Date(Date.now() + 7 * 86_400_000),
       evidence: null,
-    });
-    return id;
+    } satisfies FakeDispute);
   }
 
   /** The bank decides: won (for the merchant) or lost (the buyer is refunded). */
-  resolveDispute(disputeId: string, outcome: 'won' | 'lost'): void {
-    const dispute = this.disputes.get(disputeId);
+  async resolveDispute(disputeId: string, outcome: 'won' | 'lost'): Promise<void> {
+    const dispute = await this.store.change<FakeDispute>('dispute', disputeId, (d) => {
+      d.status = 'resolved';
+      d.resolution = outcome === 'won' ? 'declined' : 'merchant-accepted';
+    });
     if (!dispute) throw new Error(`fake paystack: no dispute ${disputeId}`);
-    dispute.status = 'resolved';
-    dispute.resolution = outcome === 'won' ? 'declined' : 'merchant-accepted';
   }
 
   /**
    * Pays out what's due, as Paystack's daily settlement does: per marketplace
    * and currency, its paid charges less fees, less refunds and chargebacks paid
    * since. Something owed that the charges can't cover waits for a later day.
+   * One settlement run at a time, across processes, so nothing is paid twice.
    */
-  settle(on: string): ProviderSettlement[] {
-    type Group = { tenantId: string | null; currency: string; lines: ProviderSettlement['lines']; keys: string[] };
-    const groups = new Map<string, Group>();
-    const add = (charge: FakeCharge, key: string, line: ProviderSettlement['lines'][number]) => {
-      if (this.settled.has(key)) return;
-      const id = `${charge.tenantId}:${charge.currency}`;
-      const g = groups.get(id) ?? { tenantId: charge.tenantId, currency: charge.currency, lines: [], keys: [] };
-      g.lines.push(line);
-      g.keys.push(key);
-      groups.set(id, g);
-    };
-    for (const c of this.charges.values()) {
-      if (c.status === 'success') add(c, `charge:${c.reference}`, { kind: 'charge', reference: c.reference, amount: c.amount, fees: c.fees });
-    }
-    for (const [id, r] of this.refunds) {
-      const c = this.charges.get(r.chargeReference);
-      if (c && r.status === 'processed') add(c, `refund:${id}`, { kind: 'refund', reference: id, amount: r.amount, fees: 0n });
-    }
-    for (const [id, d] of this.disputes) {
-      const c = this.charges.get(d.chargeReference);
-      if (c && paystackDisputeState(d.status, d.resolution) === 'lost') add(c, `chargeback:${id}`, { kind: 'chargeback', reference: id, amount: d.amount, fees: 0n });
-    }
-    const made: ProviderSettlement[] = [];
-    for (const g of groups.values()) {
-      const amount = g.lines.reduce((sum, l) => sum + (l.kind === 'charge' ? l.amount - l.fees : -l.amount), 0n);
-      if (amount <= 0n) continue;
-      const settlement: ProviderSettlement = { settlementId: String(this.nextId++), currency: g.currency, settledOn: on, state: 'paid', amount, lines: g.lines };
-      for (const k of g.keys) this.settled.add(k);
-      this.settlements.push(settlement);
-      made.push(settlement);
-    }
-    return made;
+  settle(on: string): Promise<ProviderSettlement[]> {
+    return this.store.exclusive(async () => {
+      type Group = { tenantId: string | null; currency: string; lines: ProviderSettlement['lines']; keys: string[] };
+      const settled = new Set((await this.store.list('settled')).map((r) => r.id));
+      const charges = new Map((await this.store.list<FakeCharge>('charge')).map((r) => [r.id, r.value]));
+      const groups = new Map<string, Group>();
+      const add = (charge: FakeCharge, key: string, line: ProviderSettlement['lines'][number]) => {
+        if (settled.has(key)) return;
+        const id = `${charge.tenantId}:${charge.currency}`;
+        const g = groups.get(id) ?? { tenantId: charge.tenantId, currency: charge.currency, lines: [], keys: [] };
+        g.lines.push(line);
+        g.keys.push(key);
+        groups.set(id, g);
+      };
+      for (const c of charges.values()) {
+        if (c.status === 'success') add(c, `charge:${c.reference}`, { kind: 'charge', reference: c.reference, amount: c.amount, fees: c.fees });
+      }
+      for (const { id, value: r } of await this.store.list<FakeRefund>('refund')) {
+        const c = charges.get(r.chargeReference);
+        if (c && r.status === 'processed') add(c, `refund:${id}`, { kind: 'refund', reference: id, amount: r.amount, fees: 0n });
+      }
+      for (const { id, value: d } of await this.store.list<FakeDispute>('dispute')) {
+        const c = charges.get(d.chargeReference);
+        if (c && paystackDisputeState(d.status, d.resolution) === 'lost') add(c, `chargeback:${id}`, { kind: 'chargeback', reference: id, amount: d.amount, fees: 0n });
+      }
+      const made: ProviderSettlement[] = [];
+      for (const g of groups.values()) {
+        const amount = g.lines.reduce((sum, l) => sum + (l.kind === 'charge' ? l.amount - l.fees : -l.amount), 0n);
+        if (amount <= 0n) continue;
+        const settlement: Omit<ProviderSettlement, 'settlementId'> = { currency: g.currency, settledOn: on, state: 'paid', amount, lines: g.lines };
+        const settlementId = await this.addWithNewId('settlement', settlement, (id) => ({ ...settlement, settlementId: id }));
+        for (const k of g.keys) await this.store.put('settled', k, {});
+        made.push({ ...settlement, settlementId });
+      }
+      return made;
+    });
   }
 
   async initializeCharge(input: Parameters<PaymentProvider['initializeCharge']>[0]) {
-    return this.withFault('initializeCharge', () => {
-      if (this.charges.has(input.reference)) throw new ProviderRejectedError('Duplicate Transaction Reference');
-      this.charges.set(input.reference, {
+    return this.withFault('initializeCharge', async () => {
+      const added = await this.store.add('charge', input.reference, {
         reference: input.reference,
         status: 'abandoned',
         amount: input.amount,
         currency: input.currency,
         fees: 0n,
         tenantId: typeof input.metadata?.tenantId === 'string' ? input.metadata.tenantId : null,
-      });
+      } satisfies FakeCharge);
+      if (!added) throw new ProviderRejectedError('Duplicate Transaction Reference');
       const accessCode = randomUUID().slice(0, 12);
       return { authorizationUrl: `https://checkout.paystack.test/${accessCode}`, accessCode };
     });
   }
 
   async verifyCharge(reference: string): Promise<Charge | null> {
-    const charge = this.charges.get(reference);
+    const charge = await this.store.get<FakeCharge>('charge', reference);
     return charge ? { ...charge, state: paystackChargeState(charge.status), providerStatus: charge.status } : null;
   }
 
   async initiateTransfer(input: Parameters<PaymentProvider['initiateTransfer']>[0]): Promise<Transfer> {
-    return this.withFault('initiateTransfer', () => {
-      if (this.transfers.has(input.reference)) throw new ProviderRejectedError('Duplicate Transfer Reference');
-      const transfer = { status: 'pending', transferCode: `TRF_${randomUUID().slice(0, 10)}`, amount: input.amount };
-      this.transfers.set(input.reference, transfer);
+    return this.withFault('initiateTransfer', async () => {
+      const transfer: FakeTransfer = { status: 'pending', transferCode: `TRF_${randomUUID().slice(0, 10)}`, amount: input.amount };
+      if (!(await this.store.add('transfer', input.reference, transfer))) throw new ProviderRejectedError('Duplicate Transfer Reference');
       return this.transferView(transfer);
     });
   }
 
   async verifyTransfer(reference: string): Promise<Transfer | null> {
-    const transfer = this.transfers.get(reference);
+    const transfer = await this.transfer(reference);
     return transfer ? this.transferView(transfer) : null;
   }
 
   async createRefund(input: Parameters<PaymentProvider['createRefund']>[0]): Promise<ProviderRefund> {
-    return this.withFault('createRefund', () => {
-      const refundId = String(Math.floor(Math.random() * 1e9));
-      this.refunds.set(refundId, { status: 'pending', chargeReference: input.chargeReference, amount: input.amount });
+    return this.withFault('createRefund', async () => {
+      const refundId = await this.addWithNewId('refund', { status: 'pending', chargeReference: input.chargeReference, amount: input.amount } satisfies FakeRefund);
       return { refundId, state: paystackRefundState('pending'), providerStatus: 'pending' };
     });
   }
 
   async fetchRefund(refundId: string): Promise<ProviderRefund | null> {
-    const refund = this.refunds.get(refundId);
+    const refund = await this.store.get<FakeRefund>('refund', refundId);
     return refund ? { refundId, state: paystackRefundState(refund.status), providerStatus: refund.status } : null;
   }
 
   async fetchDispute(disputeId: string): Promise<ProviderDispute | null> {
-    const d = this.disputes.get(disputeId);
+    const d = await this.dispute(disputeId);
     return d ? this.disputeView(disputeId, d) : null;
   }
 
   async respondToDispute(input: Parameters<PaymentProvider['respondToDispute']>[0]): Promise<ProviderDispute> {
-    return this.withFault('respondToDispute', () => {
-      const d = this.disputes.get(input.disputeId);
+    return this.withFault('respondToDispute', async () => {
+      const d = await this.store.change<FakeDispute>('dispute', input.disputeId, (d) => {
+        if (d.status === 'resolved' || d.status === 'archived') throw new ProviderRejectedError('Dispute has been resolved');
+        if (input.decision === 'accept') {
+          d.status = 'resolved';
+          d.resolution = 'merchant-accepted';
+        } else {
+          if (!input.evidence) throw new ProviderRejectedError('Evidence is required');
+          d.status = 'awaiting-bank-feedback';
+          d.evidence = input.evidence;
+        }
+      });
       if (!d) throw new ProviderRejectedError('Dispute not found');
-      if (d.status === 'resolved' || d.status === 'archived') throw new ProviderRejectedError('Dispute has been resolved');
-      if (input.decision === 'accept') {
-        d.status = 'resolved';
-        d.resolution = 'merchant-accepted';
-      } else {
-        if (!input.evidence) throw new ProviderRejectedError('Evidence is required');
-        d.status = 'awaiting-bank-feedback';
-        d.evidence = input.evidence;
-      }
       return this.disputeView(input.disputeId, d);
     });
   }
 
   async listSettlements(input: { from: string; to: string }): Promise<ProviderSettlement[]> {
-    return this.settlements
-      .filter((s) => s.settledOn >= input.from && s.settledOn <= input.to)
-      .map((s) => ({ ...s, lines: s.lines.map((l) => ({ ...l })) }));
+    return (await this.store.list<ProviderSettlement>('settlement')).map((r) => r.value).filter((s) => s.settledOn >= input.from && s.settledOn <= input.to);
   }
 
   async listBanks(currency: string): Promise<Bank[]> {
@@ -272,9 +302,9 @@ export class FakePaystack implements PaymentProvider {
    * ending 0000, which don't exist.
    */
   async resolveAccount(input: { bankCode: string; accountNumber: string }) {
-    return this.withFault('resolveAccount', () => {
-      const registered = this.accounts.get(`${input.bankCode}:${input.accountNumber}`);
-      if (registered) return { accountName: registered };
+    return this.withFault('resolveAccount', async () => {
+      const registered = await this.store.get<{ accountName: string }>('account', `${input.bankCode}:${input.accountNumber}`);
+      if (registered) return { accountName: registered.accountName };
       if (!FAKE_BANKS.some((b) => b.code === input.bankCode)) return null;
       if (!/^\d{10}$/.test(input.accountNumber) || input.accountNumber.endsWith('0000')) return null;
       const d = input.accountNumber;
@@ -290,6 +320,14 @@ export class FakePaystack implements PaymentProvider {
 
   parseWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>): ProviderEvent {
     return parsePaystackWebhook(rawBody, headers, this.secretKey);
+  }
+
+  /** Stores a record under the next free id and returns the id. */
+  private async addWithNewId(kind: FakeKind, value: object, withId: (id: string) => object = () => value): Promise<string> {
+    for (;;) {
+      const id = String(this.nextId++);
+      if (await this.store.add(kind, id, withId(id))) return id;
+    }
   }
 
   private disputeView(disputeId: string, d: FakeDispute): ProviderDispute {
@@ -309,12 +347,12 @@ export class FakePaystack implements PaymentProvider {
     return { transferCode: t.transferCode, state: paystackTransferState(t.status), providerStatus: t.status };
   }
 
-  private withFault<T>(op: Operation, apply: () => T): T {
+  private async withFault<T>(op: Operation, apply: () => Promise<T>): Promise<T> {
     const fault = this.faults.get(op);
     this.faults.delete(op);
     if (fault === 'unavailable') throw new ProviderUnavailableError(`fake ${op}: timeout`);
     if (fault === 'reject') throw new ProviderRejectedError(`fake ${op}: rejected`);
-    const result = apply();
+    const result = await apply();
     if (fault === 'lost_response') throw new ProviderUnavailableError(`fake ${op}: response lost`);
     return result;
   }

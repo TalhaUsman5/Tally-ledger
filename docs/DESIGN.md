@@ -808,8 +808,31 @@ clears at the speed of the work (`drain()` in `jobs.service.ts`; the outbox rela
 process now sustains about 50 checkouts a second; past that, the API and the jobs compete for
 one Node event loop and one pool of 20 connections. The next step is the one the jobs were
 built for: run them in the worker process (`JOBS_ENABLED=false` on the API) and add workers,
-which share the inbox through `FOR UPDATE SKIP LOCKED`. The fake Paystack keeps charges in
-the memory of one process, so that layout can't be load tested with it.
+which share the inbox through `FOR UPDATE SKIP LOCKED`.
+
+**With workers.** At first that layout couldn't be tested: the fake Paystack kept its charges in
+one process's memory, so a worker couldn't verify a charge the API had created. (The demo had
+the same flaw on a smaller scale: each time Render restarted the free-tier API, buyers part-way
+through paying were forgotten.) The fake now keeps its state in Postgres, in its own
+`fake_paystack` schema created on first use, not by a migration, so a live deployment never has
+it (`src/payments/fake-store.ts`; tests keep an in-memory store so parallel test files don't
+share accounts). Lookups are single statements; a BEGIN … COMMIT around each one showed up as
+inbox lag, because the inbox verifies each charge in turn.
+
+These runs were on a later evening, when the same laptop was slower: the build without the
+change, rerun then, managed about 37 checkouts a second in one process, against 50 that morning.
+So compare within this table, not with the one above:
+
+| layout | 40/s: inbox lag p95 | 50/s: inbox lag p95 | 50/s: API p95 (create) |
+|---|---|---|---|
+| one process (API runs the jobs) | 4.1 s, 41 dropped | 11.5 s, 345 dropped | 31 ms |
+| API + one worker | 1.6 s, none dropped | 10.4 s, 264 dropped | 33 ms |
+| API + two workers | | 5.5 s, 170 dropped | 1.4 s |
+
+Moving the jobs out of the API helps, and two workers share the inbox correctly and halve its
+lag, with the books balancing in every run. But on one machine every process shares the same
+8 cores with k6 and Postgres, so a second worker takes CPU from the API, whose latency rises. A
+laptop can show the layout works and stays correct; how far it scales needs separate machines.
 
 Under every rate, including the ones that fell behind, **every reconciliation check passed**:
 overload made payments late, never wrong. (At 100 a second, k6's own connections began to

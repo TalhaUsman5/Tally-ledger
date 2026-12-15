@@ -99,11 +99,12 @@ describe('three-way settlement reconciliation', () => {
 
     // Paystack's report says a higher fee than it charged us, and has a charge we never saw.
     const day = lagosDay();
-    const made = t.fake.settle(day).find((s) => s.lines.some((l) => l.reference === a.paystackReference))!;
+    const made = (await t.fake.settle(day)).find((s) => s.lines.some((l) => l.reference === a.paystackReference))!;
     const line = made.lines.find((l) => l.reference === a.paystackReference)!;
     line.fees += 100n;
     made.lines.push({ kind: 'charge', reference: 'ord-not-ours', amount: 5000n, fees: 0n });
     made.amount += 5000n - 100n;
+    await t.fake.addSettlement(made); // the fake hands out copies: store the tampered one
     await staff.post('/v1/ops/settlements/sync', { from: day, to: day }, null).expect(200);
 
     const s = (await settlementsOf(staff)).data[0];
@@ -153,10 +154,11 @@ describe('three-way settlement reconciliation', () => {
     await c.paidOrder(vendorId, '3000000');
 
     const later = lagosDay(3);
-    const made = t.fake.settle(later).find((s) => s.lines.some((l) => l.reference === missing.paystackReference))!;
+    const made = (await t.fake.settle(later)).find((s) => s.lines.some((l) => l.reference === missing.paystackReference))!;
     const dropped = made.lines.find((l) => l.reference === missing.paystackReference)!;
     made.lines.splice(made.lines.indexOf(dropped), 1);
     made.amount -= dropped.amount - dropped.fees;
+    await t.fake.addSettlement(made);
     await staff.post('/v1/ops/settlements/sync', { from: later, to: later }, null).expect(200);
 
     // Settled three days after the charge: it should have been in it.
@@ -171,7 +173,7 @@ describe('three-way settlement reconciliation', () => {
     const a = await c1.paidOrder(await c1.vendor(), '1000000');
     const b = await c2.paidOrder(await c2.vendor(), '1000000');
     const id = `mixed-${Date.now()}`;
-    t.fake.settlements.push({
+    await t.fake.addSettlement({
       settlementId: id,
       currency: 'NGN',
       settledOn: lagosDay(),

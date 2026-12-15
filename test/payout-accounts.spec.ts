@@ -34,7 +34,7 @@ describe('bank account checks', () => {
     const banks = (await me.get('/v1/banks').expect(200)).body.data;
     expect(banks.map((b: { code: string }) => b.code).sort()).toEqual(FAKE_BANKS.map((b) => b.code).sort());
 
-    t.fake.registerAccount('058', '0123456789', 'ADAEZE  OKAFOR-NWOSU');
+    await t.fake.registerAccount('058', '0123456789', 'ADAEZE  OKAFOR-NWOSU');
     const found = await me.post('/v1/banks/resolve', { bankCode: '058', accountNumber: '0123456789' }, null).expect(200);
     expect(found.body).toEqual({ bank: { code: '058', name: 'Guaranty Trust Bank' }, accountNumber: '0123456789', accountName: 'ADAEZE  OKAFOR-NWOSU' });
 
@@ -50,7 +50,7 @@ describe('bank account checks', () => {
     const { vendorId, me } = await vendorWithFunds(c);
     expect((await withdraw(me).expect(422)).body.error.code).toBe('missing_payout_destination');
 
-    t.fake.registerAccount('057', '2034567891', 'Adaeze Okafor');
+    await t.fake.registerAccount('057', '2034567891', 'Adaeze Okafor');
     const wrong = await me.setPayoutAccount({ bankCode: '057', accountNumber: '2034567891', accountName: 'Chidi Okafor' }, 409);
     expect(wrong.body.error).toMatchObject({ code: 'account_name_mismatch', details: { accountName: 'Adaeze Okafor' } });
     expect((await me.get('/v1/me/payout-account').expect(200)).body.payoutAccount).toBeNull();
@@ -77,8 +77,8 @@ describe('bank account checks', () => {
     const c = await Client.forNewTenant(t);
     const { vendorId, me } = await vendorWithFunds(c);
     const ops = await c.user(null, 'ops');
-    t.fake.registerAccount('057', '2034567891', 'ADAEZE OKAFOR');
-    t.fake.registerAccount('044', '0698765432', 'ADAEZE OKAFOR');
+    await t.fake.registerAccount('057', '2034567891', 'ADAEZE OKAFOR');
+    await t.fake.registerAccount('044', '0698765432', 'ADAEZE OKAFOR');
     await me.setPayoutAccount({ bankCode: '057', accountNumber: '2034567891', accountName: 'ADAEZE OKAFOR' });
 
     const before = Date.now();
@@ -117,10 +117,10 @@ describe('bank account checks', () => {
     const c = await Client.forNewTenant(t);
     await t.db.sql.exec(`UPDATE tenants SET bank_change_hold_seconds = 0 WHERE id = $1`, [c.tenant.id]);
     const { vendorId, me } = await vendorWithFunds(c);
-    t.fake.registerAccount('033', '1122334455', 'ADAEZE FABRICS LTD');
+    await t.fake.registerAccount('033', '1122334455', 'ADAEZE FABRICS LTD');
     // The marketplace's API can set it too.
     await c.put(`/v1/vendors/${vendorId}/payout-account`, { bankCode: '033', accountNumber: '1122334455', accountName: 'Adaeze Fabrics Ltd' }).expect(200);
-    t.fake.registerAccount('057', '2034567891', 'ADAEZE FABRICS LTD');
+    await t.fake.registerAccount('057', '2034567891', 'ADAEZE FABRICS LTD');
     const changed = await me.setPayoutAccount({ bankCode: '057', accountNumber: '2034567891', accountName: 'Adaeze Fabrics Ltd' });
     expect(changed.body.payoutAccount.onHold).toBe(false);
     await withdraw(me).expect(201);
@@ -129,8 +129,8 @@ describe('bank account checks', () => {
   it('is enforced by the database too', async () => {
     const c = await Client.forNewTenant(t);
     const { vendorId, me } = await vendorWithFunds(c);
-    t.fake.registerAccount('057', '2034567891', 'ADAEZE OKAFOR');
-    t.fake.registerAccount('044', '0698765432', 'ADAEZE OKAFOR');
+    await t.fake.registerAccount('057', '2034567891', 'ADAEZE OKAFOR');
+    await t.fake.registerAccount('044', '0698765432', 'ADAEZE OKAFOR');
     const first = await me.setPayoutAccount({ bankCode: '057', accountNumber: '2034567891', accountName: 'ADAEZE OKAFOR' });
     const second = await me.setPayoutAccount({ bankCode: '044', accountNumber: '0698765432', accountName: 'ADAEZE OKAFOR' });
 

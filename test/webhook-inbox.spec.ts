@@ -102,7 +102,7 @@ describe('webhook inbox', () => {
     await other.post(`/v1/ops/webhooks/${event.id}/replay`, {}, null).expect(404);
 
     // The cause is fixed (the charge now verifies); staff replay it.
-    t.fake.completeCharge(order.body.paystackReference);
+    await t.fake.completeCharge(order.body.paystackReference);
     const replayed = await ops.post(`/v1/ops/webhooks/${event.id}/replay`, {}, null).expect(200);
     expect(replayed.body).toMatchObject({ state: 'pending', attempts: 0, deadAt: null });
     const again = await ops.post(`/v1/ops/webhooks/${event.id}/replay`, {}, null).expect(409);

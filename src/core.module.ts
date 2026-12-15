@@ -4,6 +4,7 @@ import { Database } from './db/database.js';
 import { AccountsService } from './ledger/accounts.service.js';
 import { LedgerService } from './ledger/ledger.service.js';
 import { PaystackProvider } from './payments/paystack.js';
+import { PgFakeStore } from './payments/fake-store.js';
 import { FakePaystack } from './payments/paystack.fake.js';
 import { FakeIdentity, IDENTITY_PROVIDER } from './payments/identity.js';
 import { PAYMENT_PROVIDER } from './payments/provider.js';
@@ -15,10 +16,12 @@ import { PAYMENT_PROVIDER } from './payments/provider.js';
     { provide: Database, inject: [CONFIG], useFactory: (c: AppConfig) => new Database(c.databaseUrl) },
     {
       provide: PAYMENT_PROVIDER,
-      inject: [CONFIG],
-      useFactory: (c: AppConfig) =>
+      inject: [CONFIG, Database],
+      // The fake keeps its state in Postgres, so the API and a separate worker
+      // share it and a restart doesn't lose charges buyers are paying.
+      useFactory: (c: AppConfig, db: Database) =>
         c.paystackMode === 'fake'
-          ? new FakePaystack(c.paystackSecretKey)
+          ? new FakePaystack(c.paystackSecretKey, new PgFakeStore(db))
           : new PaystackProvider(c.paystackSecretKey, c.paystackBaseUrl, c.paystackTimeoutMs),
     },
     {

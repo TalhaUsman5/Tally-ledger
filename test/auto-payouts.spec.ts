@@ -137,7 +137,7 @@ describe('automatic payouts', () => {
         { 'X-Step-Up-Token': await u.stepUp('auto_payout') },
       )
       .expect(200);
-    t.fake.registerAccount('057', '2034567891', 'Ada Foods Ltd');
+    await t.fake.registerAccount('057', '2034567891', 'Ada Foods Ltd');
     await u.setPayoutAccount({
       bankCode: '057',
       accountNumber: '2034567891',

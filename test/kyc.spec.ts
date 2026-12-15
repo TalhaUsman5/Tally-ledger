@@ -24,7 +24,7 @@ async function vendorWithFunds(c: Client, kycTier?: 0 | 1 | 2) {
 
 /** A checked bank account, set by the marketplace's backend (no step-up for an API key). */
 async function checkedAccount(c: Client, vendorId: string, name = 'ADAEZE OKAFOR') {
-  t.fake.registerAccount('058', '0123456789', name);
+  await t.fake.registerAccount('058', '0123456789', name);
   await c.put(`/v1/vendors/${vendorId}/payout-account`, { bankCode: '058', accountNumber: '0123456789', accountName: name }).expect(200);
 }
 
