@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
-import { BadgeCheck, Bell, CalendarClock, ChevronRight, Download, Fingerprint, Landmark, LogOut, Percent, ReceiptText, Timer } from 'lucide-react-native';
+import { BadgeCheck, Bell, CalendarClock, ChevronRight, Download, Fingerprint, Landmark, LogOut, Percent, ReceiptText, ShieldAlert, Timer } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, Switch, View } from 'react-native';
@@ -9,7 +9,7 @@ import { useAuth } from '@/lib/auth';
 import { biometricPref, biometricsAvailable } from '@/lib/biometrics';
 import { longDate } from '@/lib/dates';
 import { type PushSetup, registerForPush } from '@/lib/notifications';
-import { usePayoutSchedule, useProfile } from '@/lib/queries';
+import { useDisputes, usePayoutSchedule, useProfile } from '@/lib/queries';
 import { colors, space } from '@/lib/theme';
 import { Avatar, Button, Card, Notice, Row, Screen, Skeleton, Text } from '@/ui';
 
@@ -17,6 +17,8 @@ export default function Profile() {
   const { signOut } = useAuth();
   const profile = useProfile();
   const schedule = usePayoutSchedule();
+  const disputes = useDisputes();
+  const openDisputes = disputes.data?.filter((d) => d.status === 'open').length ?? 0;
   const [bio, setBio] = useState<{ available: boolean; on: boolean } | null>(null);
   const [push, setPush] = useState<PushSetup | null>(null);
   const [update, setUpdate] = useState<string | null>(null);
@@ -92,6 +94,16 @@ export default function Profile() {
           <ReceiptText size={20} color={colors.muted} />
           <Text variant="label" style={{ flex: 1 }}>
             Withdrawal history
+          </Text>
+          <ChevronRight size={18} color={colors.subtle} />
+        </Row>
+        <Row style={styles.setting} onPress={() => router.push('/disputes')} accessibilityRole="button">
+          <ShieldAlert size={20} color={colors.muted} />
+          <Text variant="label" style={{ flex: 1 }}>
+            Disputes
+          </Text>
+          <Text variant="caption" color={openDisputes ? colors.criticalInk : colors.subtle}>
+            {openDisputes ? `${openDisputes} open` : 'None open'}
           </Text>
           <ChevronRight size={18} color={colors.subtle} />
         </Row>

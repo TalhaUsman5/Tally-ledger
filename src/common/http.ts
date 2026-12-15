@@ -101,6 +101,13 @@ export const CurrentUser = createParamDecorator((_: unknown, ctx: ExecutionConte
   return principal;
 });
 
+/** Whoever is calling: the marketplace's API key or a signed-in person. */
+export const CurrentPrincipal = createParamDecorator((_: unknown, ctx: ExecutionContext): Principal => {
+  const principal = ctx.switchToHttp().getRequest<AppRequest>().principal;
+  if (!principal) throw new Error('CurrentPrincipal used on a public route');
+  return principal;
+});
+
 export const IdempotencyKey = createParamDecorator((_: unknown, ctx: ExecutionContext): string => {
   const key = ctx.switchToHttp().getRequest<AppRequest>().idempotencyKey;
   if (!key) throw new Error('IdempotencyKey used on a route without @Idempotent()');

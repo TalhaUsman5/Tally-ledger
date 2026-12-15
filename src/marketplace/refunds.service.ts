@@ -56,7 +56,10 @@ export class RefundsService {
       ]);
       if (!order) throw Errors.notFound('Order');
       if (order.status === 'awaiting_payment') throw Errors.invalidState('order_not_paid', 'The order has not been paid');
-      const refundable = order.amount - order.refunded_amount;
+      // The buyer's bank is already reversing the payment: a refund too would pay them twice.
+      const disputed = await sql.maybeOne(`SELECT 1 FROM disputes WHERE order_id = $1 AND status = 'open'`, [order.id]);
+      if (disputed) throw Errors.invalidState('dispute_open', 'The buyer’s bank is disputing this payment; it can’t also be refunded');
+      const refundable = order.amount - order.refunded_amount - order.disputed_amount;
       if (amount > refundable) {
         throw new AppError(422, 'refund_exceeds_refundable', 'Refund exceeds the refundable amount', {
           refundable: refundable.toString(),

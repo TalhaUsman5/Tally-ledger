@@ -391,3 +391,61 @@ export class SetPayoutScheduleDto {
   @Matches(MINOR_AMOUNT_PATTERN, { message: 'minAmount must be a positive integer string in minor units' })
   minAmount: string;
 }
+
+const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+/** The vendor's account of the sale, sent to the buyer's bank if staff contest. */
+export class DisputeEvidenceDto {
+  @ApiProperty({ example: 'Chiamaka Obi', description: 'The buyer, as they gave their name' })
+  @IsString()
+  @Length(2, 200)
+  customerName: string;
+
+  @ApiProperty({ example: 'buyer@example.com' })
+  @IsEmail()
+  customerEmail: string;
+
+  @ApiPropertyOptional({ example: '08031234567' })
+  @IsOptional()
+  @Matches(/^\+?[0-9 ]{7,20}$/, { message: 'customerPhone must be a phone number' })
+  customerPhone?: string;
+
+  @ApiProperty({ example: 'Two pairs of Ankara trousers, delivered by GIG Logistics (waybill GIG-48213), signed for by the buyer.' })
+  @IsString()
+  @Length(20, 2000)
+  serviceDetails: string;
+
+  @ApiPropertyOptional({ example: '12 Admiralty Way, Lekki, Lagos' })
+  @IsOptional()
+  @IsString()
+  @Length(5, 500)
+  deliveryAddress?: string;
+
+  @ApiPropertyOptional({ example: '2026-11-28', description: 'YYYY-MM-DD' })
+  @IsOptional()
+  @Matches(DAY, { message: 'deliveryDate must be YYYY-MM-DD' })
+  deliveryDate?: string;
+}
+
+export class RespondToDisputeDto {
+  @ApiProperty({ enum: ['accept', 'contest'], description: 'accept: the buyer is refunded. contest: send the vendor’s evidence to the bank.' })
+  @IsIn(['accept', 'contest'])
+  decision: 'accept' | 'contest';
+
+  @ApiProperty({ example: 'Goods delivered and signed for; see the waybill.' })
+  @IsString()
+  @Length(5, 500)
+  message: string;
+}
+
+export class SyncSettlementsDto {
+  @ApiPropertyOptional({ example: '2026-12-01', description: 'First day, YYYY-MM-DD (default: two weeks ago)' })
+  @IsOptional()
+  @Matches(DAY, { message: 'from must be YYYY-MM-DD' })
+  from?: string;
+
+  @ApiPropertyOptional({ example: '2026-12-15', description: 'Last day, YYYY-MM-DD (default: today, Lagos)' })
+  @IsOptional()
+  @Matches(DAY, { message: 'to must be YYYY-MM-DD' })
+  to?: string;
+}

@@ -11,6 +11,8 @@
 export type ChargeState = 'pending' | 'succeeded' | 'failed';
 export type TransferState = 'pending' | 'succeeded' | 'failed' | 'reversed';
 export type RefundState = 'pending' | 'processed' | 'failed';
+/** won: the buyer's bank sided with the merchant (or dropped it); lost: the buyer gets the money. */
+export type DisputeState = 'open' | 'won' | 'lost';
 
 export interface Charge {
   reference: string;
@@ -34,6 +36,57 @@ export interface ProviderRefund {
   providerStatus: string;
 }
 
+export interface ProviderDispute {
+  disputeId: string;
+  /** The disputed charge's reference (our order's). */
+  chargeReference: string;
+  amount: bigint;
+  currency: string;
+  state: DisputeState;
+  /** The buyer's bank's reason, as the provider words it (e.g. "fraud"), when given. */
+  reason: string | null;
+  /** When the merchant must answer by. */
+  dueAt: Date | null;
+  providerStatus: string;
+}
+
+/** What the vendor says happened, for the buyer's bank. */
+export interface DisputeEvidence {
+  customerName: string;
+  customerEmail: string;
+  customerPhone?: string;
+  serviceDetails: string;
+  deliveryAddress?: string;
+  /** YYYY-MM-DD */
+  deliveryDate?: string;
+}
+
+export type SettlementLineKind = 'charge' | 'refund' | 'chargeback';
+
+/** One item a settlement paid out (a charge) or took back (a refund or lost chargeback). */
+export interface SettlementLine {
+  kind: SettlementLineKind;
+  /** A charge's reference, a refund's or dispute's provider id. */
+  reference: string;
+  /** Gross: what the buyer paid, or what was given back. */
+  amount: bigint;
+  /** The provider's fee on a charge. */
+  fees: bigint;
+}
+
+/** A payout from the provider to the merchant's bank account. */
+export interface ProviderSettlement {
+  settlementId: string;
+  currency: string;
+  /** The day it was paid out, YYYY-MM-DD (Lagos). */
+  settledOn: string;
+  /** Only 'paid' settlements have left the provider. */
+  state: 'pending' | 'paid' | 'failed';
+  /** What the bank should receive. */
+  amount: bigint;
+  lines: SettlementLine[];
+}
+
 export interface Bank {
   /** The provider's code for the bank, e.g. '058'. */
   code: string;
@@ -41,7 +94,7 @@ export interface Bank {
 }
 
 /** What an inbound webhook is about, in our terms. */
-export type SubjectKind = 'charge' | 'transfer' | 'refund';
+export type SubjectKind = 'charge' | 'transfer' | 'refund' | 'dispute';
 
 /** A verified inbound webhook, reduced to what the inbox needs. */
 export interface ProviderEvent {
@@ -51,7 +104,7 @@ export interface ProviderEvent {
   type: string;
   /**
    * Which of our objects it is about: a charge by its reference, a transfer by
-   * its reference (our withdrawal id), a refund by the provider's refund id.
+   * its reference (our withdrawal id), a refund or dispute by the provider's id.
    * null for events we don't act on.
    */
   subject: { kind: SubjectKind; reference: string } | null;
@@ -89,6 +142,24 @@ export interface PaymentProvider {
 
   /** null when the provider has no refund with this id. */
   fetchRefund(refundId: string): Promise<ProviderRefund | null>;
+
+  /** null when the provider has no dispute with this id. */
+  fetchDispute(disputeId: string): Promise<ProviderDispute | null>;
+
+  /**
+   * Answers a dispute: accept (the buyer is refunded) or contest it with the
+   * vendor's evidence. Returns the dispute as the provider now sees it.
+   */
+  respondToDispute(input: {
+    disputeId: string;
+    decision: 'accept' | 'contest';
+    amount: bigint;
+    evidence: DisputeEvidence | null;
+    message: string;
+  }): Promise<ProviderDispute>;
+
+  /** Settlements paid out (or due) between these days, inclusive, with their lines. */
+  listSettlements(input: { from: string; to: string }): Promise<ProviderSettlement[]>;
 
   /** Banks a payout can be sent to in this currency. */
   listBanks(currency: string): Promise<Bank[]>;

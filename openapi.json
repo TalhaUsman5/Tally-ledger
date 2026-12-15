@@ -194,6 +194,115 @@
         ]
       }
     },
+    "/v1/me/disputes": {
+      "get": {
+        "operationId": "MeController_listDisputes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorDisputeListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Payments a buyer’s bank is disputing (chargebacks), open ones first",
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/disputes/{disputeId}": {
+      "get": {
+        "operationId": "MeController_getDispute",
+        "parameters": [
+          {
+            "name": "disputeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorDisputeResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/disputes/{disputeId}/evidence": {
+      "put": {
+        "description": "The marketplace sends it to the buyer’s bank if it contests the dispute. Can be revised until the marketplace answers.",
+        "operationId": "MeController_submitEvidence",
+        "parameters": [
+          {
+            "name": "disputeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisputeEvidenceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorDisputeResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Tell the marketplace what happened: who bought, what was delivered, where and when",
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
     "/v1/me/payout-schedule": {
       "get": {
         "operationId": "MeController_payoutSchedule",
@@ -1357,6 +1466,360 @@
         "summary": "Ask the bank who holds an account, to show before saving it. Rate limited to 20 an hour.",
         "tags": [
           "banks"
+        ]
+      }
+    },
+    "/v1/ops/disputes": {
+      "get": {
+        "operationId": "OpsController_listDisputes",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "open",
+                "won",
+                "lost"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "vendorId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisputeListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Chargebacks, open ones first",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/disputes/{disputeId}": {
+      "get": {
+        "operationId": "OpsController_getDispute",
+        "parameters": [
+          {
+            "name": "disputeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisputeResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/disputes/{disputeId}/history": {
+      "get": {
+        "operationId": "OpsController_disputeHistory",
+        "parameters": [
+          {
+            "name": "disputeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusHistoryResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/disputes/{disputeId}/respond": {
+      "post": {
+        "description": "Contesting needs the vendor to have given evidence. Accepting closes the dispute as lost.",
+        "operationId": "OpsController_respondToDispute",
+        "parameters": [
+          {
+            "name": "disputeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per logical operation (a UUID). Retrying with the same key never repeats the effect.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RespondToDisputeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DisputeResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Answer the buyer’s bank: accept (the buyer is refunded) or contest with the vendor’s evidence. Audited.",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/settlements": {
+      "get": {
+        "description": "Also what is in transit (paid out, not yet seen at the bank) and bank credits no settlement explains.",
+        "operationId": "OpsController_listSettlements",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "First day, YYYY-MM-DD (default: two weeks ago)",
+            "schema": {
+              "example": "2026-12-01",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Last day, YYYY-MM-DD (default: today, Lagos)",
+            "schema": {
+              "example": "2026-12-31",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementListResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Paystack settlements, each checked three ways: against the ledger, and against the bank statement",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/settlements/{settlementId}": {
+      "get": {
+        "operationId": "OpsController_getSettlement",
+        "parameters": [
+          {
+            "name": "settlementId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementDetailResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "One settlement, line by line, with what the ledger says about each",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/settlements/sync": {
+      "post": {
+        "operationId": "OpsController_syncSettlements",
+        "parameters": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncSettlementsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementSyncResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Fetch settlements from Paystack now (the worker does it hourly). Safe to repeat.",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/bank-statements": {
+      "post": {
+        "description": "Send the file as the body with Content-Type: text/csv. Columns are found by name: a date, a narration or description, and credit and debit (or one signed amount); balance is optional. Dates are day first. Lines already imported from an overlapping statement are skipped. Staff, or the marketplace’s backend with its API key (to upload statements automatically).",
+        "operationId": "OpsController_importBankStatement",
+        "parameters": [
+          {
+            "name": "currency",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "NGN",
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileName",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string",
+                "example": "Date,Narration,Debit,Credit,Balance\n02/12/2026,PAYSTACK SETTLEMENT 7000001,,45250.00,45250.00\n"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementImportResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Upload the bank statement (CSV) for the account Paystack settles to; its credits are matched to settlements",
+        "tags": [
+          "ops (staff)"
         ]
       }
     },
@@ -3344,6 +3807,112 @@
         ]
       }
     },
+    "/dev/paystack/charges/{reference}/dispute": {
+      "post": {
+        "operationId": "DevController_dispute",
+        "parameters": [
+          {
+            "name": "reference",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "amount": {
+                    "type": "string",
+                    "description": "Minor units; default the whole charge"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "default": "fraud"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Simulate the buyer's bank disputing a paid charge, then deliver charge.dispute.create",
+        "tags": [
+          "dev (fake Paystack only)"
+        ]
+      }
+    },
+    "/dev/paystack/disputes/{disputeId}/{outcome}": {
+      "post": {
+        "operationId": "DevController_resolveDispute",
+        "parameters": [
+          {
+            "name": "disputeId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "outcome",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Simulate the bank's decision (won | lost), then deliver charge.dispute.resolve. Takes Paystack's dispute id or ours.",
+        "tags": [
+          "dev (fake Paystack only)"
+        ]
+      }
+    },
+    "/dev/paystack/settle": {
+      "post": {
+        "operationId": "DevController_settle",
+        "parameters": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "on": {
+                    "type": "string",
+                    "example": "2026-12-15",
+                    "description": "Settlement day; default today (Lagos)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Simulate Paystack's daily settlement (every marketplace's charges so far), then sync settlements",
+        "tags": [
+          "dev (fake Paystack only)"
+        ]
+      }
+    },
     "/dev/jobs/run": {
       "post": {
         "operationId": "DevController_runJobs",
@@ -3569,6 +4138,201 @@
           "email",
           "password",
           "role"
+        ]
+      },
+      "DisputeEvidenceResponse": {
+        "type": "object",
+        "properties": {
+          "customerName": {
+            "type": "string"
+          },
+          "customerEmail": {
+            "type": "string"
+          },
+          "customerPhone": {
+            "type": "string"
+          },
+          "serviceDetails": {
+            "type": "string"
+          },
+          "deliveryAddress": {
+            "type": "string"
+          },
+          "deliveryDate": {
+            "type": "string",
+            "example": "2026-11-28"
+          }
+        },
+        "required": [
+          "customerName",
+          "customerEmail",
+          "serviceDetails"
+        ]
+      },
+      "VendorDisputeResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "won",
+              "lost"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "claimedAmount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "What the buyer’s bank claimed"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "What was set aside (no more than was left of the order)"
+          },
+          "vendorPart": {
+            "type": "string",
+            "example": "1250000",
+            "description": "The part taken from the vendor (0 if the order hadn’t settled)"
+          },
+          "debt": {
+            "type": "string",
+            "example": "1250000",
+            "description": "The part of vendorPart their balance couldn’t cover, now owed"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": "fraud",
+            "description": "The bank’s reason, as the provider words it"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Evidence is needed before this"
+          },
+          "evidence": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DisputeEvidenceResponse"
+              }
+            ]
+          },
+          "evidenceAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "response": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "accepted",
+              "contested"
+            ],
+            "description": "The marketplace’s answer to the bank"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "orderId",
+          "vendorId",
+          "status",
+          "currency",
+          "claimedAmount",
+          "amount",
+          "vendorPart",
+          "debt",
+          "reason",
+          "dueAt",
+          "evidence",
+          "evidenceAt",
+          "response",
+          "respondedAt",
+          "createdAt",
+          "resolvedAt"
+        ]
+      },
+      "VendorDisputeListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VendorDisputeResponse"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "DisputeEvidenceDto": {
+        "type": "object",
+        "properties": {
+          "customerName": {
+            "type": "string",
+            "example": "Chiamaka Obi",
+            "description": "The buyer, as they gave their name"
+          },
+          "customerEmail": {
+            "type": "string",
+            "example": "buyer@example.com"
+          },
+          "customerPhone": {
+            "type": "string",
+            "example": "08031234567"
+          },
+          "serviceDetails": {
+            "type": "string",
+            "example": "Two pairs of Ankara trousers, delivered by GIG Logistics (waybill GIG-48213), signed for by the buyer."
+          },
+          "deliveryAddress": {
+            "type": "string",
+            "example": "12 Admiralty Way, Lekki, Lagos"
+          },
+          "deliveryDate": {
+            "type": "string",
+            "example": "2026-11-28",
+            "description": "YYYY-MM-DD"
+          }
+        },
+        "required": [
+          "customerName",
+          "customerEmail",
+          "serviceDetails"
         ]
       },
       "PayoutScheduleResponse": {
@@ -4067,6 +4831,11 @@
             "example": "1250000",
             "description": "Integer amount in minor units"
           },
+          "owed": {
+            "type": "string",
+            "example": "1250000",
+            "description": "What the vendor owes after a lost chargeback took more than their balance; their next released sales repay it"
+          },
           "accounts": {
             "type": "object",
             "additionalProperties": {
@@ -4079,6 +4848,7 @@
           "currency",
           "available",
           "pending",
+          "owed",
           "accounts"
         ]
       },
@@ -5387,6 +6157,613 @@
           "accountName"
         ]
       },
+      "DisputeResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "won",
+              "lost"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "claimedAmount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "What the buyer’s bank claimed"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "What was set aside (no more than was left of the order)"
+          },
+          "vendorPart": {
+            "type": "string",
+            "example": "1250000",
+            "description": "The part taken from the vendor (0 if the order hadn’t settled)"
+          },
+          "debt": {
+            "type": "string",
+            "example": "1250000",
+            "description": "The part of vendorPart their balance couldn’t cover, now owed"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true,
+            "example": "fraud",
+            "description": "The bank’s reason, as the provider words it"
+          },
+          "dueAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "Evidence is needed before this"
+          },
+          "evidence": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DisputeEvidenceResponse"
+              }
+            ]
+          },
+          "evidenceAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "response": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "accepted",
+              "contested"
+            ],
+            "description": "The marketplace’s answer to the bank"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "escrow",
+              "pending",
+              "available"
+            ],
+            "description": "Where the money was set aside from"
+          },
+          "commissionPart": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "vatPart": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "providerDisputeId": {
+            "type": "string"
+          },
+          "providerStatus": {
+            "type": "string",
+            "example": "awaiting-merchant-feedback"
+          },
+          "evidenceBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "respondedBy": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "orderId",
+          "vendorId",
+          "status",
+          "currency",
+          "claimedAmount",
+          "amount",
+          "vendorPart",
+          "debt",
+          "reason",
+          "dueAt",
+          "evidence",
+          "evidenceAt",
+          "response",
+          "respondedAt",
+          "createdAt",
+          "resolvedAt",
+          "stage",
+          "commissionPart",
+          "vatPart",
+          "providerDisputeId",
+          "providerStatus",
+          "evidenceBy",
+          "respondedBy"
+        ]
+      },
+      "DisputeListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DisputeResponse"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "RespondToDisputeDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "contest"
+            ],
+            "description": "accept: the buyer is refunded. contest: send the vendor’s evidence to the bank."
+          },
+          "message": {
+            "type": "string",
+            "example": "Goods delivered and signed for; see the waybill."
+          }
+        },
+        "required": [
+          "decision",
+          "message"
+        ]
+      },
+      "SettlementBankResponse": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "deposited",
+              "awaiting_statement",
+              "missing"
+            ],
+            "description": "deposited: matched to a bank credit. awaiting_statement: no statement covers its days yet. missing: one does, and it isn’t there"
+          },
+          "postedOn": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-02"
+          },
+          "narration": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "state",
+          "postedOn",
+          "narration"
+        ]
+      },
+      "SettlementListItemResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string",
+            "example": "paystack"
+          },
+          "providerSettlementId": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "settledOn": {
+            "type": "string",
+            "example": "2026-12-01"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Paid to the bank"
+          },
+          "gross": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Charges in it"
+          },
+          "fees": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Paystack’s fees on those charges"
+          },
+          "deductions": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Refunds and chargebacks taken out of it"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "in_transit",
+              "deposited"
+            ]
+          },
+          "breaks": {
+            "type": "number",
+            "description": "Lines the ledger disagrees with, plus 1 if they don’t add up to the amount. 0: the ledger agrees."
+          },
+          "depositedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "bank": {
+            "$ref": "#/components/schemas/SettlementBankResponse"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "providerSettlementId",
+          "currency",
+          "settledOn",
+          "amount",
+          "gross",
+          "fees",
+          "deductions",
+          "status",
+          "breaks",
+          "depositedAt",
+          "bank"
+        ]
+      },
+      "InTransitResponse": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "settlements": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "currency",
+          "amount",
+          "settlements"
+        ]
+      },
+      "BankLineResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "postedOn": {
+            "type": "string",
+            "example": "2026-12-02"
+          },
+          "narration": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Signed: money in is positive"
+          },
+          "balance": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units",
+            "nullable": true
+          },
+          "settlementId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "The settlement it paid"
+          }
+        },
+        "required": [
+          "id",
+          "currency",
+          "postedOn",
+          "narration",
+          "amount",
+          "balance",
+          "settlementId"
+        ]
+      },
+      "SettlementListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementListItemResponse"
+            }
+          },
+          "inTransit": {
+            "description": "Paid out by Paystack, not yet seen at the bank",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InTransitResponse"
+            }
+          },
+          "unmatchedCredits": {
+            "description": "Recent bank credits no settlement explains",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BankLineResponse"
+            }
+          }
+        },
+        "required": [
+          "data",
+          "inTransit",
+          "unmatchedCredits"
+        ]
+      },
+      "SettlementLineResponse": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "charge",
+              "refund",
+              "chargeback"
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "description": "Charge reference, or the provider’s refund or dispute id"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "fees": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "unknown",
+              "mismatch",
+              "duplicate"
+            ],
+            "description": "What the ledger says about it"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "kind",
+          "reference",
+          "amount",
+          "fees",
+          "result",
+          "details"
+        ]
+      },
+      "SettlementDetailResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string",
+            "example": "paystack"
+          },
+          "providerSettlementId": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "settledOn": {
+            "type": "string",
+            "example": "2026-12-01"
+          },
+          "amount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Paid to the bank"
+          },
+          "gross": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Charges in it"
+          },
+          "fees": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Paystack’s fees on those charges"
+          },
+          "deductions": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Refunds and chargebacks taken out of it"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "in_transit",
+              "deposited"
+            ]
+          },
+          "breaks": {
+            "type": "number",
+            "description": "Lines the ledger disagrees with, plus 1 if they don’t add up to the amount. 0: the ledger agrees."
+          },
+          "depositedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "deposit": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BankLineResponse"
+              }
+            ]
+          },
+          "lines": {
+            "description": "Breaks first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettlementLineResponse"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "providerSettlementId",
+          "currency",
+          "settledOn",
+          "amount",
+          "gross",
+          "fees",
+          "deductions",
+          "status",
+          "breaks",
+          "depositedAt",
+          "deposit",
+          "lines"
+        ]
+      },
+      "SyncSettlementsDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-12-01",
+            "description": "First day, YYYY-MM-DD (default: two weeks ago)"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12-15",
+            "description": "Last day, YYYY-MM-DD (default: today, Lagos)"
+          }
+        }
+      },
+      "SettlementSyncResponse": {
+        "type": "object",
+        "properties": {
+          "fetched": {
+            "type": "number",
+            "description": "Settlements the provider listed"
+          },
+          "recorded": {
+            "type": "number",
+            "description": "New ones recorded"
+          }
+        },
+        "required": [
+          "fetched",
+          "recorded"
+        ]
+      },
+      "StatementImportResponse": {
+        "type": "object",
+        "properties": {
+          "importId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "periodFrom": {
+            "type": "string",
+            "example": "2026-12-01"
+          },
+          "periodTo": {
+            "type": "string",
+            "example": "2026-12-31"
+          },
+          "lines": {
+            "type": "number",
+            "description": "Transactions read"
+          },
+          "newLines": {
+            "type": "number",
+            "description": "Not seen in an earlier statement"
+          },
+          "credits": {
+            "type": "number",
+            "description": "Money-in lines"
+          },
+          "matched": {
+            "type": "number",
+            "description": "Settlements matched to a deposit by this import"
+          }
+        },
+        "required": [
+          "importId",
+          "periodFrom",
+          "periodTo",
+          "lines",
+          "newLines",
+          "credits",
+          "matched"
+        ]
+      },
       "CreateAdjustmentDto": {
         "type": "object",
         "properties": {
@@ -5655,14 +7032,15 @@
             "enum": [
               "charge",
               "transfer",
-              "refund"
+              "refund",
+              "dispute"
             ],
             "description": "What it is about; null for events we ignore"
           },
           "subjectReference": {
             "type": "string",
             "nullable": true,
-            "description": "Charge reference, withdrawal id or provider refund id"
+            "description": "Charge reference, withdrawal id, or provider refund or dispute id"
           },
           "state": {
             "type": "string",
@@ -6105,6 +7483,11 @@
             "example": "1250000",
             "description": "Integer amount in minor units"
           },
+          "disputedAmount": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Set aside for open chargebacks, or lost to them"
+          },
           "commissionBps": {
             "type": "number"
           },
@@ -6147,6 +7530,7 @@
           "currency",
           "amount",
           "refundedAmount",
+          "disputedAmount",
           "commissionBps",
           "vatBps",
           "paystackReference",

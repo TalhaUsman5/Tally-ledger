@@ -168,9 +168,12 @@ export class OrdersService {
       );
       // A failing refund would return money to escrow after we emptied it.
       if (inFlight) throw Errors.invalidState('refund_in_progress', 'Wait for in-flight refunds before fulfilling');
+      // Likewise a won dispute, and a lost one needs the money it set aside.
+      const disputed = await sql.maybeOne(`SELECT 1 FROM disputes WHERE order_id = $1 AND status = 'open'`, [order.id]);
+      if (disputed) throw Errors.invalidState('dispute_open', 'The buyer’s bank is disputing this payment; wait for its decision');
 
-      const settled = order.amount - order.refunded_amount;
-      if (settled === 0n) throw Errors.invalidState('nothing_to_settle', 'The order was fully refunded');
+      const settled = order.amount - order.refunded_amount - order.disputed_amount;
+      if (settled === 0n) throw Errors.invalidState('nothing_to_settle', 'Nothing is left to settle: the order was refunded or charged back');
       // The rates as they were when the order was placed.
       const { commission, vat, vendor: vendorShare } = settlementSplit(settled, order.commission_bps, order.vat_bps);
 

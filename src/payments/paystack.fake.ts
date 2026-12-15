@@ -1,18 +1,21 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { FAKE_PAYSTACK_SECRET } from '../config.js';
-import { parsePaystackWebhook, paystackChargeState, paystackRefundState, paystackTransferState } from './paystack.js';
+import { parsePaystackWebhook, paystackChargeState, paystackDisputeState, paystackRefundState, paystackTransferState } from './paystack.js';
 import {
   type Bank,
   type Charge,
   type PaymentProvider,
+  type DisputeEvidence,
+  type ProviderDispute,
   type ProviderEvent,
   type ProviderRefund,
+  type ProviderSettlement,
   ProviderRejectedError,
   ProviderUnavailableError,
   type Transfer,
 } from './provider.js';
 
-type Operation = 'initializeCharge' | 'initiateTransfer' | 'createRefund' | 'resolveAccount';
+type Operation = 'initializeCharge' | 'initiateTransfer' | 'createRefund' | 'resolveAccount' | 'respondToDispute';
 
 /**
  * - unavailable:   the request never reaches the provider (nothing happens)
@@ -40,6 +43,20 @@ interface FakeCharge {
   amount: bigint;
   currency: string;
   fees: bigint;
+  /** Who it's for: the fake settles each marketplace's charges separately. */
+  tenantId: string | null;
+}
+
+interface FakeDispute {
+  chargeReference: string;
+  amount: bigint;
+  currency: string;
+  /** Paystack's words: awaiting-merchant-feedback, awaiting-bank-feedback, resolved, archived. */
+  status: string;
+  resolution: string | null;
+  category: string;
+  dueAt: Date;
+  evidence: DisputeEvidence | null;
 }
 
 /**
@@ -55,6 +72,16 @@ export class FakePaystack implements PaymentProvider {
   readonly charges = new Map<string, FakeCharge>();
   readonly transfers = new Map<string, { status: string; transferCode: string; amount: bigint }>();
   readonly refunds = new Map<string, { status: string; chargeReference: string; amount: bigint }>();
+  readonly disputes = new Map<string, FakeDispute>();
+  /** Paid out so far, newest last. Tests may tamper with one to make a break. */
+  readonly settlements: ProviderSettlement[] = [];
+  /** Charges, refunds and lost disputes already in a settlement ('charge:<ref>', ...). */
+  private readonly settled = new Set<string>();
+  /**
+   * Dispute and settlement ids. Each fake starts somewhere random: several
+   * fakes (one per test file) share a database, where these ids are unique.
+   */
+  private nextId = 7_000_000_000 + Math.floor(Math.random() * 1_000_000) * 1_000;
   /** bankCode:accountNumber -> holder's name, for accounts a test sets up. */
   readonly accounts = new Map<string, string>();
   private readonly faults = new Map<Operation, Fault>();
@@ -94,6 +121,71 @@ export class FakePaystack implements PaymentProvider {
     refund.status = status;
   }
 
+  /** The buyer's bank disputes a paid charge. Returns the dispute's id. */
+  openDispute(chargeReference: string, opts: { amount?: bigint; reason?: string } = {}): string {
+    const charge = this.charges.get(chargeReference);
+    if (!charge || charge.status !== 'success') throw new Error(`fake paystack: no paid transaction ${chargeReference}`);
+    const id = String(this.nextId++);
+    this.disputes.set(id, {
+      chargeReference,
+      amount: opts.amount ?? charge.amount,
+      currency: charge.currency,
+      status: 'awaiting-merchant-feedback',
+      resolution: null,
+      category: opts.reason ?? 'fraud',
+      dueAt: new Date(Date.now() + 7 * 86_400_000),
+      evidence: null,
+    });
+    return id;
+  }
+
+  /** The bank decides: won (for the merchant) or lost (the buyer is refunded). */
+  resolveDispute(disputeId: string, outcome: 'won' | 'lost'): void {
+    const dispute = this.disputes.get(disputeId);
+    if (!dispute) throw new Error(`fake paystack: no dispute ${disputeId}`);
+    dispute.status = 'resolved';
+    dispute.resolution = outcome === 'won' ? 'declined' : 'merchant-accepted';
+  }
+
+  /**
+   * Pays out what's due, as Paystack's daily settlement does: per marketplace
+   * and currency, its paid charges less fees, less refunds and chargebacks paid
+   * since. Something owed that the charges can't cover waits for a later day.
+   */
+  settle(on: string): ProviderSettlement[] {
+    type Group = { tenantId: string | null; currency: string; lines: ProviderSettlement['lines']; keys: string[] };
+    const groups = new Map<string, Group>();
+    const add = (charge: FakeCharge, key: string, line: ProviderSettlement['lines'][number]) => {
+      if (this.settled.has(key)) return;
+      const id = `${charge.tenantId}:${charge.currency}`;
+      const g = groups.get(id) ?? { tenantId: charge.tenantId, currency: charge.currency, lines: [], keys: [] };
+      g.lines.push(line);
+      g.keys.push(key);
+      groups.set(id, g);
+    };
+    for (const c of this.charges.values()) {
+      if (c.status === 'success') add(c, `charge:${c.reference}`, { kind: 'charge', reference: c.reference, amount: c.amount, fees: c.fees });
+    }
+    for (const [id, r] of this.refunds) {
+      const c = this.charges.get(r.chargeReference);
+      if (c && r.status === 'processed') add(c, `refund:${id}`, { kind: 'refund', reference: id, amount: r.amount, fees: 0n });
+    }
+    for (const [id, d] of this.disputes) {
+      const c = this.charges.get(d.chargeReference);
+      if (c && paystackDisputeState(d.status, d.resolution) === 'lost') add(c, `chargeback:${id}`, { kind: 'chargeback', reference: id, amount: d.amount, fees: 0n });
+    }
+    const made: ProviderSettlement[] = [];
+    for (const g of groups.values()) {
+      const amount = g.lines.reduce((sum, l) => sum + (l.kind === 'charge' ? l.amount - l.fees : -l.amount), 0n);
+      if (amount <= 0n) continue;
+      const settlement: ProviderSettlement = { settlementId: String(this.nextId++), currency: g.currency, settledOn: on, state: 'paid', amount, lines: g.lines };
+      for (const k of g.keys) this.settled.add(k);
+      this.settlements.push(settlement);
+      made.push(settlement);
+    }
+    return made;
+  }
+
   async initializeCharge(input: Parameters<PaymentProvider['initializeCharge']>[0]) {
     return this.withFault('initializeCharge', () => {
       if (this.charges.has(input.reference)) throw new ProviderRejectedError('Duplicate Transaction Reference');
@@ -103,6 +195,7 @@ export class FakePaystack implements PaymentProvider {
         amount: input.amount,
         currency: input.currency,
         fees: 0n,
+        tenantId: typeof input.metadata?.tenantId === 'string' ? input.metadata.tenantId : null,
       });
       const accessCode = randomUUID().slice(0, 12);
       return { authorizationUrl: `https://checkout.paystack.test/${accessCode}`, accessCode };
@@ -141,6 +234,34 @@ export class FakePaystack implements PaymentProvider {
     return refund ? { refundId, state: paystackRefundState(refund.status), providerStatus: refund.status } : null;
   }
 
+  async fetchDispute(disputeId: string): Promise<ProviderDispute | null> {
+    const d = this.disputes.get(disputeId);
+    return d ? this.disputeView(disputeId, d) : null;
+  }
+
+  async respondToDispute(input: Parameters<PaymentProvider['respondToDispute']>[0]): Promise<ProviderDispute> {
+    return this.withFault('respondToDispute', () => {
+      const d = this.disputes.get(input.disputeId);
+      if (!d) throw new ProviderRejectedError('Dispute not found');
+      if (d.status === 'resolved' || d.status === 'archived') throw new ProviderRejectedError('Dispute has been resolved');
+      if (input.decision === 'accept') {
+        d.status = 'resolved';
+        d.resolution = 'merchant-accepted';
+      } else {
+        if (!input.evidence) throw new ProviderRejectedError('Evidence is required');
+        d.status = 'awaiting-bank-feedback';
+        d.evidence = input.evidence;
+      }
+      return this.disputeView(input.disputeId, d);
+    });
+  }
+
+  async listSettlements(input: { from: string; to: string }): Promise<ProviderSettlement[]> {
+    return this.settlements
+      .filter((s) => s.settledOn >= input.from && s.settledOn <= input.to)
+      .map((s) => ({ ...s, lines: s.lines.map((l) => ({ ...l })) }));
+  }
+
   async listBanks(currency: string): Promise<Bank[]> {
     return currency === 'NGN' ? FAKE_BANKS.map((b) => ({ ...b })) : [];
   }
@@ -169,6 +290,19 @@ export class FakePaystack implements PaymentProvider {
 
   parseWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>): ProviderEvent {
     return parsePaystackWebhook(rawBody, headers, this.secretKey);
+  }
+
+  private disputeView(disputeId: string, d: FakeDispute): ProviderDispute {
+    return {
+      disputeId,
+      chargeReference: d.chargeReference,
+      amount: d.amount,
+      currency: d.currency,
+      state: paystackDisputeState(d.status, d.resolution),
+      reason: d.category,
+      dueAt: d.dueAt,
+      providerStatus: d.resolution ? `${d.status}:${d.resolution}` : d.status,
+    };
   }
 
   private transferView(t: { status: string; transferCode: string }): Transfer {

@@ -1,11 +1,11 @@
 import { Body, Controller, DefaultValuePipe, Delete, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Query, Res } from '@nestjs/common';
-import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { AuditService } from '../audit/audit.service.js';
 import { RateLimiter } from '../auth/rate-limiter.js';
 import { Errors } from '../common/errors.js';
 import { StepUpService } from '../auth/step-up.service.js';
-import { Access, CurrentTenant, CurrentUser, Idempotent, IdempotencyKey, RequireStepUp, StepUpGrant, type Tenant, type UserPrincipal } from '../common/http.js';
+import { Access, CurrentPrincipal, CurrentTenant, CurrentUser, Idempotent, type Principal, IdempotencyKey, RequireStepUp, StepUpGrant, type Tenant, type UserPrincipal } from '../common/http.js';
 import { isCurrency, parseMinor } from '../common/money.js';
 import { Database } from '../db/database.js';
 import { BooksService } from '../ledger/books.service.js';
@@ -14,11 +14,23 @@ import { ApprovalsService } from '../marketplace/approvals.service.js';
 import { PortalService } from '../marketplace/portal.service.js';
 import { StatementsService } from '../marketplace/statements.service.js';
 import { AutoPayoutsService } from '../marketplace/auto-payouts.service.js';
+import { DisputesService } from '../marketplace/disputes.service.js';
+import { SettlementsService } from '../marketplace/settlements.service.js';
 import { sendStatementCsv } from './statements.js';
 import { KycService } from '../marketplace/kyc.service.js';
 import { PayoutAccountsService } from '../marketplace/payout-accounts.service.js';
 import { MACHINES } from '../marketplace/state-machines.js';
-import { type ApprovalRow, approvalView, payoutAccountView, quoteView, statusChangeView, withdrawalView } from '../marketplace/rows.js';
+import {
+  type ApprovalRow,
+  approvalView,
+  type DisputeStatus,
+  disputeView,
+  payoutAccountView,
+  quoteView,
+  statusChangeView,
+  vendorDisputeView,
+  withdrawalView,
+} from '../marketplace/rows.js';
 import { StatusHistoryService } from '../marketplace/status-history.service.js';
 import { VendorsService } from '../marketplace/vendors.service.js';
 import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
@@ -32,11 +44,14 @@ import {
   CreateQuoteDto,
   CreateWithdrawalDto,
   DecisionDto,
+  DisputeEvidenceDto,
   MarkReadDto,
   RegisterDeviceDto,
   RequestKycChangeDto,
+  RespondToDisputeDto,
   SetPayoutAccountDto,
   SetPayoutScheduleDto,
+  SyncSettlementsDto,
   VerifyBvnDto,
 } from './dto.js';
 import {
@@ -67,6 +82,15 @@ import {
   WebhookListResponse,
   WithdrawalListResponse,
   WithdrawalResponse,
+  DISPUTE_STATUSES,
+  DisputeListResponse,
+  DisputeResponse,
+  SettlementDetailResponse,
+  SettlementListResponse,
+  SettlementSyncResponse,
+  StatementImportResponse,
+  VendorDisputeListResponse,
+  VendorDisputeResponse,
 } from './responses.js';
 
 const WITHDRAWALS_PER_HOUR = 10;
@@ -94,7 +118,38 @@ export class MeController {
     @Inject(KycService) private readonly kyc: KycService,
     @Inject(StatementsService) private readonly statements: StatementsService,
     @Inject(AutoPayoutsService) private readonly autoPayouts: AutoPayoutsService,
+    @Inject(DisputesService) private readonly disputes: DisputesService,
   ) {}
+
+  @Get('disputes')
+  @ApiOperation({ summary: 'Payments a buyer’s bank is disputing (chargebacks), open ones first' })
+  @ApiOkResponse({ type: VendorDisputeListResponse })
+  async listDisputes(@CurrentUser() me: UserPrincipal): Promise<VendorDisputeListResponse> {
+    return { data: (await this.disputes.list(me.tenant.id, { vendorId: me.vendorId! })).map(vendorDisputeView) };
+  }
+
+  @Get('disputes/:disputeId')
+  @ApiOkResponse({ type: VendorDisputeResponse })
+  async getDispute(@CurrentUser() me: UserPrincipal, @Param('disputeId', new ParseUUIDPipe()) id: string): Promise<VendorDisputeResponse> {
+    return vendorDisputeView(await this.disputes.get(me.tenant.id, id, { vendorId: me.vendorId! }));
+  }
+
+  @Put('disputes/:disputeId/evidence')
+  @ApiOperation({
+    summary: 'Tell the marketplace what happened: who bought, what was delivered, where and when',
+    description: 'The marketplace sends it to the buyer’s bank if it contests the dispute. Can be revised until the marketplace answers.',
+  })
+  @ApiBody({ type: DisputeEvidenceDto })
+  @ApiOkResponse({ type: VendorDisputeResponse })
+  async submitEvidence(
+    @CurrentUser() me: UserPrincipal,
+    @Param('disputeId', new ParseUUIDPipe()) id: string,
+    @Body() body: DisputeEvidenceDto,
+  ): Promise<VendorDisputeResponse> {
+    const { customerName, customerEmail, customerPhone, serviceDetails, deliveryAddress, deliveryDate } = body;
+    const evidence = { customerName, customerEmail, serviceDetails, ...(customerPhone ? { customerPhone } : {}), ...(deliveryAddress ? { deliveryAddress } : {}), ...(deliveryDate ? { deliveryDate } : {}) };
+    return vendorDisputeView(await this.disputes.submitEvidence(me.tenant, { userId: me.userId, vendorId: me.vendorId! }, id, evidence));
+  }
 
   @Get('payout-schedule')
   @ApiOperation({ summary: 'My automatic payouts: the schedule (null when off), when the next one goes, and recent runs' })
@@ -372,7 +427,108 @@ export class OpsController {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(BooksService) private readonly booksService: BooksService,
     @Inject(WebhooksService) private readonly webhooks: WebhooksService,
+    @Inject(DisputesService) private readonly disputes: DisputesService,
+    @Inject(SettlementsService) private readonly settlements: SettlementsService,
+    @Inject(StatusHistoryService) private readonly statusHistory: StatusHistoryService,
   ) {}
+
+  @Get('disputes')
+  @ApiOperation({ summary: 'Chargebacks, open ones first' })
+  @ApiQuery({ name: 'status', required: false, enum: DISPUTE_STATUSES })
+  @ApiQuery({ name: 'vendorId', required: false })
+  @ApiOkResponse({ type: DisputeListResponse })
+  async listDisputes(@CurrentTenant() tenant: Tenant, @Query('status') status?: string, @Query('vendorId') vendorId?: string): Promise<DisputeListResponse> {
+    if (status !== undefined && !(DISPUTE_STATUSES as string[]).includes(status)) throw Errors.validation('Unknown status');
+    if (vendorId !== undefined && !/^[0-9a-f-]{36}$/i.test(vendorId)) throw Errors.validation('vendorId must be a UUID');
+    return { data: (await this.disputes.list(tenant.id, { status: status as DisputeStatus | undefined, vendorId })).map(disputeView) };
+  }
+
+  @Get('disputes/:disputeId')
+  @ApiOkResponse({ type: DisputeResponse })
+  async getDispute(@CurrentTenant() tenant: Tenant, @Param('disputeId', new ParseUUIDPipe()) id: string): Promise<DisputeResponse> {
+    return disputeView(await this.disputes.get(tenant.id, id));
+  }
+
+  @Get('disputes/:disputeId/history')
+  @ApiOkResponse({ type: StatusHistoryResponse })
+  async disputeHistory(@CurrentTenant() tenant: Tenant, @Param('disputeId', new ParseUUIDPipe()) id: string): Promise<StatusHistoryResponse> {
+    const rows = await this.statusHistory.history(tenant.id, 'dispute', id);
+    return { data: rows.map((r) => statusChangeView(r, { withContext: true })) };
+  }
+
+  @Post('disputes/:disputeId/respond')
+  @Idempotent()
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Answer the buyer’s bank: accept (the buyer is refunded) or contest with the vendor’s evidence. Audited.',
+    description: 'Contesting needs the vendor to have given evidence. Accepting closes the dispute as lost.',
+  })
+  @ApiBody({ type: RespondToDisputeDto })
+  @ApiOkResponse({ type: DisputeResponse })
+  async respondToDispute(
+    @CurrentUser() me: UserPrincipal,
+    @Param('disputeId', new ParseUUIDPipe()) id: string,
+    @Body() body: RespondToDisputeDto,
+  ): Promise<DisputeResponse> {
+    return disputeView(await this.disputes.respond(me.tenant, me.userId, id, body.decision, body.message));
+  }
+
+  @Get('settlements')
+  @Access('service', 'ops', 'admin')
+  @ApiOperation({
+    summary: 'Paystack settlements, each checked three ways: against the ledger, and against the bank statement',
+    description: 'Also what is in transit (paid out, not yet seen at the bank) and bank credits no settlement explains.',
+  })
+  @ApiQuery({ name: 'from', required: false, example: '2026-12-01' })
+  @ApiQuery({ name: 'to', required: false, example: '2026-12-31' })
+  @ApiOkResponse({ type: SettlementListResponse })
+  async listSettlements(@CurrentTenant() tenant: Tenant, @Query() q: SyncSettlementsDto): Promise<SettlementListResponse> {
+    return this.settlements.list(tenant.id, { from: q.from, to: q.to });
+  }
+
+  @Get('settlements/:settlementId')
+  @Access('service', 'ops', 'admin')
+  @ApiOperation({ summary: 'One settlement, line by line, with what the ledger says about each' })
+  @ApiOkResponse({ type: SettlementDetailResponse })
+  getSettlement(@CurrentTenant() tenant: Tenant, @Param('settlementId', new ParseUUIDPipe()) id: string): Promise<SettlementDetailResponse> {
+    return this.settlements.get(tenant.id, id);
+  }
+
+  @Post('settlements/sync')
+  @Access('service', 'ops', 'admin')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Fetch settlements from Paystack now (the worker does it hourly). Safe to repeat.' })
+  @ApiBody({ type: SyncSettlementsDto, required: false })
+  @ApiOkResponse({ type: SettlementSyncResponse })
+  syncSettlements(@Body() body: SyncSettlementsDto): Promise<SettlementSyncResponse> {
+    return this.settlements.sync({ from: body?.from, to: body?.to });
+  }
+
+  @Post('bank-statements')
+  @Access('service', 'ops', 'admin')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Upload the bank statement (CSV) for the account Paystack settles to; its credits are matched to settlements',
+    description:
+      'Send the file as the body with Content-Type: text/csv. Columns are found by name: a date, a narration or description, and credit and ' +
+      'debit (or one signed amount); balance is optional. Dates are day first. Lines already imported from an overlapping statement are skipped. ' +
+      'Staff, or the marketplace’s backend with its API key (to upload statements automatically).',
+  })
+  @ApiConsumes('text/csv')
+  @ApiQuery({ name: 'currency', required: false, example: 'NGN' })
+  @ApiQuery({ name: 'fileName', required: false })
+  @ApiBody({ schema: { type: 'string', example: 'Date,Narration,Debit,Credit,Balance\n02/12/2026,PAYSTACK SETTLEMENT 7000001,,45250.00,45250.00\n' } })
+  @ApiOkResponse({ type: StatementImportResponse })
+  importBankStatement(
+    @CurrentPrincipal() who: Principal,
+    @Body() csv: unknown,
+    @Query('currency', new DefaultValuePipe('NGN')) currency: string,
+    @Query('fileName') fileName?: string,
+  ): Promise<StatementImportResponse> {
+    if (typeof csv !== 'string' || !csv.trim()) throw Errors.validation('Send the statement as the body, with Content-Type: text/csv');
+    if (!isCurrency(currency)) throw Errors.validation('Unknown currency');
+    return this.settlements.importStatement(who.tenant, who.kind === 'user' ? who.userId : null, { csv, currency, fileName });
+  }
 
   @Post('adjustments')
   @Idempotent()

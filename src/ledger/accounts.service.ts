@@ -38,6 +38,10 @@ export const SystemAccounts = {
   fxTrading: lazySystem('system:fx_trading', 'equity'),
   /** Expense: approved manual adjustments to vendor balances (goodwill credits, corrections). */
   adjustments: lazySystem('system:adjustments', 'expense'),
+  /** Asset: settlements Paystack has paid out that the bank statement doesn't show yet. */
+  settlementsInTransit: lazySystem('system:settlements_in_transit', 'asset'),
+  /** Asset: settled money the bank statement shows arrived in the marketplace's bank account. */
+  bank: lazySystem('system:bank', 'asset'),
 } satisfies Record<string, AccountSpec>;
 
 const guardedLiability = (code: string): AccountSpec => ({
@@ -53,6 +57,19 @@ export const escrowAccount = (orderId: string) => guardedLiability(`escrow:order
 export const vendorPendingAccount = (vendorId: string) => guardedLiability(`vendor:${vendorId}:pending`);
 /** Vendor money that can be withdrawn or converted. */
 export const vendorAvailableAccount = (vendorId: string) => guardedLiability(`vendor:${vendorId}:available`);
+
+/** Money set aside while a buyer's bank disputes a charge. */
+export const disputeAccount = (disputeId: string) => guardedLiability(`dispute:${disputeId}`);
+/**
+ * Asset: what a vendor owes the marketplace, when a lost chargeback took more
+ * than their balance held. Their next released sales repay it first.
+ */
+export const vendorReceivableAccount = (vendorId: string): AccountSpec => ({
+  code: `vendor:${vendorId}:receivable`,
+  type: 'asset',
+  allowNegative: false,
+  balanceMode: 'eager',
+});
 
 export interface AccountRow {
   id: string;

@@ -131,6 +131,7 @@ async function request<T>(method: string, path: string, opts: { body?: unknown; 
 export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body: unknown = {}, idempotencyKey?: string) => request<T>('POST', path, { body, idempotencyKey }),
+  put: <T>(path: string, body: unknown) => request<T>('PUT', path, { body }),
   del: <T>(path: string, body?: unknown) => request<T>('DELETE', path, { body }),
   login: (email: string, password: string, device: string) =>
     raw<Tokens>('POST', '/v1/auth/login', { body: { email, password, device } }),
@@ -148,6 +149,7 @@ export type Profile = Schemas['VendorProfileResponse'];
 export type PayoutAccount = Schemas['PayoutAccountResponse'];
 export type Limits = Schemas['LimitsResponse'];
 export type PayoutScheduleState = Schemas['PayoutScheduleStateResponse'];
+export type Dispute = Schemas['VendorDisputeResponse'];
 
 /** One line for where the money goes, e.g. "Zenith Bank ••••7891". */
 export function payoutAccountLabel(a: PayoutAccount | null | undefined): string {

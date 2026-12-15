@@ -1,4 +1,5 @@
 import { Controller, Get, HttpCode, Inject, type INestApplication, Module, Res, ValidationPipe } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -107,6 +108,8 @@ export class AppModule {}
 /** Shared by main.ts and the e2e tests so both run the same pipeline. */
 export function configureApp(app: INestApplication): void {
   app.use(requestContext);
+  // Bank statements arrive as CSV (POST /v1/ops/bank-statements): a year of a busy account fits in 5 MB.
+  (app as NestExpressApplication).useBodyParser('text', { type: 'text/csv', limit: '5mb' });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.enableShutdownHooks();
   // Behind a load balancer, req.ip (used for login rate limits) must come from

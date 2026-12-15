@@ -1,4 +1,4 @@
-import { BadgeCheck, Bell, ChevronRight, CircleHelp, FileText, KeyRound, Landmark, LogOut, Percent, ShieldCheck, Timer } from 'lucide-react';
+import { BadgeCheck, Bell, ChevronRight, CircleHelp, FileText, KeyRound, Landmark, LogOut, Percent, ShieldAlert, ShieldCheck, Timer } from 'lucide-react';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { signOut } from '@/app/actions';
@@ -22,7 +22,8 @@ export default function ProfilePage() {
 }
 
 async function Profile() {
-  const [vendor, recon, security] = await Promise.all([me.profile(), platform.recon(), me.security()]);
+  const [vendor, recon, security, disputes] = await Promise.all([me.profile(), platform.recon(), me.security(), me.disputes()]);
+  const openDisputes = disputes.data.filter((d) => d.status === 'open').length;
   const passed = recon.checks.filter((c) => c.ok).length;
   const days = Math.round(vendor.payoutHoldSeconds / 86_400);
 
@@ -30,6 +31,7 @@ async function Profile() {
     { icon: Landmark, label: 'Payout account', value: payoutAccountLabel(vendor.payoutAccount), href: '/payout-account' },
     { icon: BadgeCheck, label: 'Verification', value: `Level ${vendor.kycTier}`, href: '/verification' },
     { icon: FileText, label: 'Statements', value: 'Monthly and CSV', href: '/statements' },
+    { icon: ShieldAlert, label: 'Disputes', value: openDisputes ? `${openDisputes} open` : 'None open', href: '/disputes' },
     { icon: KeyRound, label: 'Sign-in security', value: security.authenticator ? 'Authenticator app on' : 'Not set up', href: '/security' },
     {
       icon: Percent,

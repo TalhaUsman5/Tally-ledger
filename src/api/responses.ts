@@ -94,6 +94,8 @@ export class BalanceResponse {
   @ApiProperty({ example: 'NGN' }) currency!: string;
   @ApiProperty(MONEY) available!: string;
   @ApiProperty(MONEY) pending!: string;
+  @ApiProperty({ ...MONEY, description: 'What the vendor owes after a lost chargeback took more than their balance; their next released sales repay it' })
+  owed!: string;
   @ApiProperty({ type: 'object', additionalProperties: { type: 'string' }, description: 'Ledger account ids by bucket' })
   accounts!: Record<string, string>;
 }
@@ -315,6 +317,7 @@ export class OrderResponse {
   @ApiProperty() currency!: string;
   @ApiProperty(MONEY) amount!: string;
   @ApiProperty(MONEY) refundedAmount!: string;
+  @ApiProperty({ ...MONEY, description: 'Set aside for open chargebacks, or lost to them' }) disputedAmount!: string;
   @ApiProperty() commissionBps!: number;
   @ApiProperty({ description: 'VAT on the commission in basis points, fixed when the order was placed' }) vatBps!: number;
   @ApiProperty() paystackReference!: string;
@@ -406,9 +409,9 @@ export class WebhookEventResponse {
   @ApiProperty({ type: String, example: '1042' }) id!: string;
   @ApiProperty({ example: 'paystack' }) provider!: string;
   @ApiProperty({ example: 'transfer.success', description: "The provider's own name for the event" }) type!: string;
-  @ApiProperty({ type: String, nullable: true, enum: ['charge', 'transfer', 'refund'], description: 'What it is about; null for events we ignore' })
-  subjectKind!: 'charge' | 'transfer' | 'refund' | null;
-  @ApiProperty({ type: String, nullable: true, description: 'Charge reference, withdrawal id or provider refund id' }) subjectReference!: string | null;
+  @ApiProperty({ type: String, nullable: true, enum: ['charge', 'transfer', 'refund', 'dispute'], description: 'What it is about; null for events we ignore' })
+  subjectKind!: 'charge' | 'transfer' | 'refund' | 'dispute' | null;
+  @ApiProperty({ type: String, nullable: true, description: 'Charge reference, withdrawal id, or provider refund or dispute id' }) subjectReference!: string | null;
   @ApiProperty({ enum: ['pending', 'processed', 'dead'] }) state!: 'pending' | 'processed' | 'dead';
   @ApiProperty({ description: 'Attempts since it was received or last replayed' }) attempts!: number;
   @ApiProperty({ type: String, nullable: true }) lastError!: string | null;
@@ -518,4 +521,140 @@ export class TenantLimitResponse {
 
 export class TenantLimitsResponse {
   @ApiProperty({ type: [TenantLimitResponse] }) data!: TenantLimitResponse[];
+}
+
+// ---- chargebacks -----------------------------------------------------------------------
+
+export const DISPUTE_STATUSES = Object.keys(MACHINES.dispute.next) as (keyof typeof MACHINES.dispute.next)[];
+
+export class DisputeEvidenceResponse {
+  @ApiProperty() customerName!: string;
+  @ApiProperty() customerEmail!: string;
+  @ApiProperty({ required: false }) customerPhone?: string;
+  @ApiProperty() serviceDetails!: string;
+  @ApiProperty({ required: false }) deliveryAddress?: string;
+  @ApiProperty({ required: false, example: '2026-11-28' }) deliveryDate?: string;
+}
+
+/** A chargeback as the vendor sees it. */
+export class VendorDisputeResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty(UUID) orderId!: string;
+  @ApiProperty(UUID) vendorId!: string;
+  @ApiProperty({ enum: DISPUTE_STATUSES }) status!: 'open' | 'won' | 'lost';
+  @ApiProperty() currency!: string;
+  @ApiProperty({ ...MONEY, description: 'What the buyer’s bank claimed' }) claimedAmount!: string;
+  @ApiProperty({ ...MONEY, description: 'What was set aside (no more than was left of the order)' }) amount!: string;
+  @ApiProperty({ ...MONEY, description: 'The part taken from the vendor (0 if the order hadn’t settled)' }) vendorPart!: string;
+  @ApiProperty({ ...MONEY, description: 'The part of vendorPart their balance couldn’t cover, now owed' }) debt!: string;
+  @ApiProperty({ type: String, nullable: true, example: 'fraud', description: 'The bank’s reason, as the provider words it' }) reason!: string | null;
+  @ApiProperty({ ...NULLABLE_ISO, description: 'Evidence is needed before this' }) dueAt!: string | null;
+  @ApiProperty({ type: DisputeEvidenceResponse, nullable: true }) evidence!: DisputeEvidenceResponse | null;
+  @ApiProperty(NULLABLE_ISO) evidenceAt!: string | null;
+  @ApiProperty({ type: String, nullable: true, enum: ['accepted', 'contested'], description: 'The marketplace’s answer to the bank' })
+  response!: 'accepted' | 'contested' | null;
+  @ApiProperty(NULLABLE_ISO) respondedAt!: string | null;
+  @ApiProperty(ISO) createdAt!: string;
+  @ApiProperty(NULLABLE_ISO) resolvedAt!: string | null;
+}
+
+export class VendorDisputeListResponse {
+  @ApiProperty({ type: [VendorDisputeResponse] }) data!: VendorDisputeResponse[];
+}
+
+/** A chargeback as staff see it: where the money came from and who did what. */
+export class DisputeResponse extends VendorDisputeResponse {
+  @ApiProperty({ enum: ['escrow', 'pending', 'available'], description: 'Where the money was set aside from' }) stage!: string;
+  @ApiProperty(MONEY) commissionPart!: string;
+  @ApiProperty(MONEY) vatPart!: string;
+  @ApiProperty() providerDisputeId!: string;
+  @ApiProperty({ example: 'awaiting-merchant-feedback' }) providerStatus!: string;
+  @ApiProperty({ type: String, nullable: true }) evidenceBy!: string | null;
+  @ApiProperty({ type: String, nullable: true }) respondedBy!: string | null;
+}
+
+export class DisputeListResponse {
+  @ApiProperty({ type: [DisputeResponse] }) data!: DisputeResponse[];
+}
+
+// ---- settlement reconciliation ------------------------------------------------------------
+
+export class SettlementBankResponse {
+  @ApiProperty({
+    enum: ['deposited', 'awaiting_statement', 'missing'],
+    description: 'deposited: matched to a bank credit. awaiting_statement: no statement covers its days yet. missing: one does, and it isn’t there',
+  })
+  state!: 'deposited' | 'awaiting_statement' | 'missing';
+  @ApiProperty({ type: String, nullable: true, example: '2026-12-02' }) postedOn!: string | null;
+  @ApiProperty({ type: String, nullable: true }) narration!: string | null;
+}
+
+export class SettlementResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty({ example: 'paystack' }) provider!: string;
+  @ApiProperty() providerSettlementId!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty({ example: '2026-12-01' }) settledOn!: string;
+  @ApiProperty({ ...MONEY, description: 'Paid to the bank' }) amount!: string;
+  @ApiProperty({ ...MONEY, description: 'Charges in it' }) gross!: string;
+  @ApiProperty({ ...MONEY, description: 'Paystack’s fees on those charges' }) fees!: string;
+  @ApiProperty({ ...MONEY, description: 'Refunds and chargebacks taken out of it' }) deductions!: string;
+  @ApiProperty({ enum: Object.keys(MACHINES.settlement.next) }) status!: 'in_transit' | 'deposited';
+  @ApiProperty({ description: 'Lines the ledger disagrees with, plus 1 if they don’t add up to the amount. 0: the ledger agrees.' }) breaks!: number;
+  @ApiProperty(NULLABLE_ISO) depositedAt!: string | null;
+}
+
+export class SettlementListItemResponse extends SettlementResponse {
+  @ApiProperty({ type: SettlementBankResponse }) bank!: SettlementBankResponse;
+}
+
+export class BankLineResponse {
+  @ApiProperty(UUID) id!: string;
+  @ApiProperty() currency!: string;
+  @ApiProperty({ example: '2026-12-02' }) postedOn!: string;
+  @ApiProperty() narration!: string;
+  @ApiProperty({ ...MONEY, description: 'Signed: money in is positive' }) amount!: string;
+  @ApiProperty({ ...MONEY, type: String, nullable: true }) balance!: string | null;
+  @ApiProperty({ ...UUID, type: String, nullable: true, description: 'The settlement it paid' }) settlementId!: string | null;
+}
+
+export class InTransitResponse {
+  @ApiProperty() currency!: string;
+  @ApiProperty(MONEY) amount!: string;
+  @ApiProperty() settlements!: number;
+}
+
+export class SettlementListResponse {
+  @ApiProperty({ type: [SettlementListItemResponse] }) data!: SettlementListItemResponse[];
+  @ApiProperty({ type: [InTransitResponse], description: 'Paid out by Paystack, not yet seen at the bank' }) inTransit!: InTransitResponse[];
+  @ApiProperty({ type: [BankLineResponse], description: 'Recent bank credits no settlement explains' }) unmatchedCredits!: BankLineResponse[];
+}
+
+export class SettlementLineResponse {
+  @ApiProperty({ enum: ['charge', 'refund', 'chargeback'] }) kind!: string;
+  @ApiProperty({ description: 'Charge reference, or the provider’s refund or dispute id' }) reference!: string;
+  @ApiProperty(MONEY) amount!: string;
+  @ApiProperty(MONEY) fees!: string;
+  @ApiProperty({ enum: ['matched', 'unknown', 'mismatch', 'duplicate'], description: 'What the ledger says about it' }) result!: string;
+  @ApiProperty({ type: 'object', additionalProperties: true }) details!: Record<string, unknown>;
+}
+
+export class SettlementDetailResponse extends SettlementResponse {
+  @ApiProperty({ type: BankLineResponse, nullable: true }) deposit!: BankLineResponse | null;
+  @ApiProperty({ type: [SettlementLineResponse], description: 'Breaks first' }) lines!: SettlementLineResponse[];
+}
+
+export class SettlementSyncResponse {
+  @ApiProperty({ description: 'Settlements the provider listed' }) fetched!: number;
+  @ApiProperty({ description: 'New ones recorded' }) recorded!: number;
+}
+
+export class StatementImportResponse {
+  @ApiProperty(UUID) importId!: string;
+  @ApiProperty({ example: '2026-12-01' }) periodFrom!: string;
+  @ApiProperty({ example: '2026-12-31' }) periodTo!: string;
+  @ApiProperty({ description: 'Transactions read' }) lines!: number;
+  @ApiProperty({ description: 'Not seen in an earlier statement' }) newLines!: number;
+  @ApiProperty({ description: 'Money-in lines' }) credits!: number;
+  @ApiProperty({ description: 'Settlements matched to a deposit by this import' }) matched!: number;
 }

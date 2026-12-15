@@ -686,3 +686,88 @@ daily or weekly (on a chosen weekday), at 09:00 Lagos time, if at least a minimu
 - **The clock is the database's,** in Lagos time, as for payout releases: no server's clock decides
   when money moves. Tests pass a time to the job instead of waiting for 09:00.
 
+
+## 30. Chargebacks
+
+[`migrations/015_disputes_settlements.sql`](../migrations/015_disputes_settlements.sql),
+[`src/marketplace/disputes.service.ts`](../src/marketplace/disputes.service.ts).
+
+A buyer's bank can reverse a card payment weeks after the sale. Paystack reports it as a dispute
+(`charge.dispute.create`, then `charge.dispute.resolve`); the bank decides, and the merchant can
+accept or answer with evidence before a due date.
+
+- **The money is set aside when the dispute opens,** in an account of its own (`dispute:<id>`),
+  so it can't be withdrawn while the bank looks into it. Waiting for the outcome would be
+  simpler, but by then the vendor may have withdrawn the money and the loss would almost always
+  become a debt.
+- **Where it comes from follows the sale's stage:**
+  - not yet fulfilled: out of the order's escrow;
+  - settled, refund window open: split exactly as a refund of that amount would be (§27), from
+    the vendor's pending share and from the marketplace's commission and the VAT on it;
+  - already paid out: the vendor's part comes from their available balance, and whatever that
+    can't cover is booked as a debt, `vendor:<id>:receivable` (an asset: money owed to the
+    marketplace).
+- **Who pays when it's lost:** the vendor, as for a refund. The marketplace loses its commission
+  and the VAT on that sale too. A vendor's debt is repaid first from their next released sales
+  (the payout release posts part to the receivable), and from a dispute that's won.
+- **Won:** everything goes back where it came from. The order can't be fulfilled, nor its payout
+  hold released, while a dispute is open, so escrow and the pending share are restored exactly
+  (by reversing the hold journal). Money taken after payout goes back to the available balance,
+  after paying off whatever the vendor still owes. **Lost:** the money leaves the marketplace's
+  Paystack balance for the buyer.
+- **No double refund.** An order can't be refunded while a dispute on it is open, and what a
+  dispute took (`orders.disputed_amount`) can't be refunded afterwards.
+- **Answering:** the vendor gives their side (buyer, what was delivered, where, when) in the app;
+  staff accept or contest through `POST /v1/ops/disputes/:id/respond`. Contesting without
+  evidence is refused. The provider is called outside any transaction and the answer recorded
+  after; both steps are audited. Accepting closes the dispute as lost at once.
+- **Webhooks are hints,** as everywhere (§23): the handler fetches the dispute from Paystack, so
+  redeliveries and out-of-order events are harmless. A dispute about a charge we have no order for
+  goes to a person (a reconciliation exception).
+- **Reconciliation:** each open dispute's account holds its amount and each decided one holds
+  nothing; escrow is expected to hold `amount − refunded − disputed`. The vendor's notifications
+  say what was set aside, what it cost them, and what they owe.
+- **Not built:** partial outcomes (a bank deciding for part of the amount) and Paystack's
+  chargeback fees, which would be another posting to `system:paystack_fees`. The real adapter's
+  dispute calls follow Paystack's documentation but haven't run against a live account.
+
+## 31. Three-way settlement reconciliation
+
+[`src/marketplace/settlements.service.ts`](../src/marketplace/settlements.service.ts),
+[`src/recon/bank-statement.ts`](../src/recon/bank-statement.ts).
+
+The internal checks (§9) prove the ledger agrees with itself. This proves it agrees with the two
+outside records of the same money: what Paystack says it paid out, and what the bank says arrived.
+
+```
+ledger ◀── each line ──▶ Paystack settlement ◀── amount and date ──▶ bank deposit
+```
+
+- **Settlements come from the provider.** A job (hourly, and `POST /v1/ops/settlements/sync`)
+  lists the last two weeks of settlements and records each new one with its lines: the charges it
+  paid, less fees, and the refunds and lost chargebacks it took back. Recording one moves its
+  amount from `system:paystack_balance` to `system:settlements_in_transit`; what the provider paid
+  out is a fact, whatever we think of its lines.
+- **Ledger against Paystack, line by line.** Each charge must be one the ledger captured, for the
+  same amount, currency and fee; each refund one we processed; each chargeback one we lost, for
+  what we set aside. A line can be `matched`, `unknown` (we have no such thing), `mismatch` or
+  `duplicate` (already in an earlier settlement). The lines must also add up to what was paid.
+  Every break is a reconciliation exception for a person. The other direction is checked too: a
+  charge captured two days or more before a later settlement, but in none, is a break.
+- **Paystack against the bank.** Staff (or the marketplace's backend, with its API key) upload
+  the bank statement as CSV. Banks don't agree on a layout, so the header row is found by its
+  column names under any account details, with credit and debit or one signed amount, dates read
+  day first, amounts parsed exactly into kobo. Each line has a fingerprint, so overlapping
+  statements import each line once. Each settlement in transit is matched to an unclaimed credit
+  of the same amount dated on the settlement day or up to three days after, preferring one whose
+  narration names the settlement; the match moves the money on to `system:bank`.
+- **Missing money is noticed.** A settlement still in transit when an imported statement covers
+  its deposit window is `missing`, and a reconciliation check fails. Credits no settlement explains
+  are listed for a person.
+- **Whose settlement:** in this demo every marketplace shares one Paystack account, so a
+  settlement is assigned to the marketplace its lines belong to (the fake settles each one
+  separately). A settlement spanning several goes to a person. In production each marketplace
+  would have its own Paystack account and keys.
+- **The real adapter's limit:** Paystack itemises a settlement's charges but not its deductions,
+  so a real settlement with refunds or chargebacks arrives with lines that don't add up and is
+  reported as `settlement_total_mismatch` for a person to check against the dashboard.

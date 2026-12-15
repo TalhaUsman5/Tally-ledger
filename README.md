@@ -5,7 +5,7 @@ A multi-currency **double-entry ledger** for a marketplace, built with **NestJS,
 It is built so that **money cannot be created, lost or moved twice**, even under concurrent requests, client retries, duplicate webhooks, provider timeouts and crashes.
 
 ```
-141 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
+159 tests · real Postgres & Redis · concurrency, idempotency races, provider failure injection, property-based invariants, auth/RBAC
 ```
 
 ## Highlights
@@ -17,7 +17,8 @@ It is built so that **money cannot be created, lost or moved twice**, even under
 - **Paystack:** HMAC-verified webhooks stored then processed asynchronously; every event re-verified against the API; withdrawal state machine that **never releases funds on a timeout**.
 - **Marketplace:** per-order escrow; a 7-day refund window before vendor payouts; pro-rata refund clawback with **no rounding drift**.
 - **Multi-currency:** single-currency accounts, per-currency balancing, FX quotes posted through trading accounts, exact `bigint` arithmetic.
-- **Reconciliation endpoint** that checks the ledger against itself and against the operational tables.
+- **Reconciliation endpoint** that checks the ledger against itself and against the operational tables, and **three-way settlement reconciliation**: every line of Paystack's settlements against the ledger, and every settlement against the bank statement (CSV upload).
+- **Chargebacks:** the disputed amount is set aside the moment the buyer's bank opens a dispute; lost ones are clawed back from the vendor like a refund, with any shortfall owed from their next sales. The vendor adds evidence in the app and staff answer the bank.
 - **Auth & RBAC:** 15-minute JWTs plus rotating refresh tokens with reuse detection; roles `vendor`, `ops`, `admin` and `service` (API keys); vendors only ever reach `/v1/me/*`, so there is no vendor id to tamper with.
 - **Sign in with Google (OAuth 2.0 / OIDC):** authorization code + PKCE, `state` and `nonce`, ID token verified server-side against Google's keys; links invited users by Google-verified email only, and gives unknown accounts a private sandbox store on the demo.
 - **Redis** for login and withdrawal rate limits (fails open, never holds money state).
@@ -75,7 +76,7 @@ npm run db:migrate
 npm run db:seed      # demo tenant, API key: sk_dev_marketplace_demo
 npm run dev          # http://localhost:3000, API docs at /docs
 npm run demo         # in another terminal: narrated end-to-end walkthrough
-npm test             # 141 tests against the ledger_test database
+npm test             # 159 tests against the ledger_test database
 ```
 
 By default Paystack runs in **fake mode**: an in-memory double plus `/dev/*` endpoints that simulate the buyer paying and transfers or refunds resolving, delivering properly **signed** webhooks through the real verification path. Set `PAYSTACK_MODE=live` and a test-mode `PAYSTACK_SECRET_KEY` to use the real API.
@@ -95,8 +96,18 @@ By default Paystack runs in **fake mode**: an in-memory double plus `/dev/*` end
   vendor balance             available ₦17,850.00 · pending ₦0.00
 ▸ Vendor withdraws ₦10,000 to their bank; Paystack confirms
   vendor balance             available ₦7,850.00 · pending ₦0.00
+▸ The buyer’s bank disputes the order (a chargeback) after the vendor was paid
+  order                      ₦20,000.00 set aside
+  vendor balance             available ₦0.00 · pending ₦0.00 · owes ₦10,000.00
+▸ The bank decides for the buyer; the vendor’s next sale pays off what they owe
+  vendor balance             available ₦3,387.50 · pending ₦0.00
+▸ Paystack settles to the bank; the statement shows it arrived (three-way reconciliation)
+  Paystack paid out          ₦14,400.00 = charges ₦40,000.00 − fees ₦600.00 − refunds and chargebacks ₦25,000.00
+  ledger vs Paystack         every line agrees
+  bank statement             2 lines read, 1 settlement matched to its deposit
 ▸ Reconciliation
-  trial_balance ✓  balance_cache ✓  version_chain ✓  escrow ✓  vendor_pending ✓  withdrawals_clearing ✓  refunds_clearing ✓  vat_payable ✓  closed_periods ✓  audit_chain ✓  webhook_inbox ✓
+  trial_balance ✓  balance_cache ✓  version_chain ✓  escrow ✓  vendor_pending ✓  withdrawals_clearing ✓  refunds_clearing ✓  vat_payable ✓  disputes ✓
+  settlements_in_transit ✓  bank ✓  settlement_deposits ✓  settlement_lines ✓  charges_settled ✓  closed_periods ✓  audit_chain ✓  webhook_inbox ✓
 ```
 
 ## API
@@ -132,6 +143,10 @@ All amounts are **integer strings in minor units** (`"2500000"` = ₦25,000.00).
 | GET | `/v1/me/exports/transactions`, `/v1/vendors/:id/exports/transactions` | Transactions between two dates as CSV |
 | GET/PUT/DELETE | `/v1/me/payout-schedule`, `GET /v1/vendors/:id/payout-schedule` | Automatic payouts: daily or weekly at 09:00 Lagos, above a minimum. Turning on needs a step-up token |
 | GET | `/v1/ops/fees` | The marketplace's takings by month: sales, refunds, commission, VAT collected, Paystack fees |
+| GET/PUT | `/v1/me/disputes`, `/v1/me/disputes/:id/evidence` | A vendor's chargebacks, and their side of the story for the bank |
+| GET/POST | `/v1/ops/disputes`, `/v1/ops/disputes/:id/respond` | Staff: chargebacks, and the answer to the bank (accept, or contest with the vendor's evidence). Audited |
+| GET/POST | `/v1/ops/settlements`, `/v1/ops/settlements/:id`, `/v1/ops/settlements/sync` | Paystack settlements checked line by line against the ledger, and whether each reached the bank |
+| POST | `/v1/ops/bank-statements` | Upload the bank statement (`text/csv`); its credits are matched to settlements |
 | GET | `/v1/ops/reconciliation`, `/v1/ops/vendors`, `/v1/ops/withdrawals/attention` | Operations views (ops, admin) |
 | GET | `/health/live`, `/health/ready` | Liveness; readiness checks Postgres and reports Redis |
 
@@ -172,6 +187,7 @@ scripts/seed-demo.ts   backdated demo history, posted through the ledger
 - **`test/ledger.spec.ts`:** database-level invariants proven with raw SQL that bypasses the service; 50-way concurrent debits; a 20-way same-key race; opposite-direction transfers with no deadlocks; a property-based concurrent fuzz.
 - **`test/marketplace.e2e.spec.ts`:** the full HTTP pipeline: lifecycle, idempotent replay and races, webhook forgery and unverifiable charges, withdrawal timeouts before and after Paystack accepted, rejections, reversals, 20 concurrent withdrawals, refund failure and unknown outcomes, multi-currency, tenancy. Every scenario ends with reconciliation passing.
 - **`test/money.spec.ts`:** bigint money maths, a property test that refund splits are drift-free, signature verification.
+- **`test/disputes.spec.ts`** and **`test/settlements.spec.ts`:** chargebacks at every stage of a sale (escrow, refund window, after payout with a debt) won and lost; evidence and staff answers; settlements whose lines disagree with the ledger, that never reach the bank, or that leave a charge out; bank statement parsing.
 - **`test/auth.e2e.spec.ts`:** login, refresh rotation, reuse detection and the parallel-refresh race, logout, disabled accounts, forged tokens, login and withdrawal rate limits, RBAC per role, vendor isolation, per-user idempotency scoping, notifications and push receipts, health checks.
 
 On Windows, run the tests from a shell whose current folder starts with an upper-case drive letter (`C:\…`). If it shows as `c:\…`, Vitest loads itself twice and every file fails with "failed to find the runner".

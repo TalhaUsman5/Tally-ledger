@@ -1,7 +1,7 @@
 'use client';
 
 import clsx from 'clsx';
-import { ArrowDownUp, CircleCheck, FastForward, KeyRound, LoaderCircle, Sparkles, TriangleAlert } from 'lucide-react';
+import { ArrowDownUp, CircleCheck, FastForward, KeyRound, LoaderCircle, ShieldAlert, Sparkles, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useActionState, useEffect, useState } from 'react';
 import {
@@ -11,13 +11,15 @@ import {
   requestQuote,
   savePayoutAccount,
   savePayoutSchedule,
+  simulateChargeback,
   simulateSale,
+  submitDisputeEvidence,
   turnOffPayoutSchedule,
   verifyBvn,
   withdraw,
   type ActionState,
 } from '@/app/actions';
-import type { Balance, Bank, PayoutScheduleState } from '@/lib/api';
+import type { Balance, Bank, Dispute, PayoutScheduleState } from '@/lib/api';
 import { compareMinor, formatMoney, parseMajorInput, toDecimalString } from '@/lib/money';
 import { useIdempotentAction } from './use-idempotent-action';
 
@@ -337,8 +339,9 @@ export function ConvertForm({ balances }: { balances: Balance[] }) {
 export function DevTools() {
   const [saleState, saleAction, selling] = useActionState(simulateSale, { status: 'idle' });
   const [ffState, ffAction, forwarding] = useActionState(fastForward, { status: 'idle' });
-  const [lastUsed, setLastUsed] = useState<'sale' | 'skip'>('sale');
-  const last = lastUsed === 'sale' ? saleState : ffState;
+  const [cbState, cbAction, disputing] = useActionState(simulateChargeback, { status: 'idle' });
+  const [lastUsed, setLastUsed] = useState<'sale' | 'skip' | 'chargeback'>('sale');
+  const last = lastUsed === 'sale' ? saleState : lastUsed === 'skip' ? ffState : cbState;
   return (
     <div className="rounded-3xl border border-dashed border-brand-300 bg-white/60 p-4">
       <p className="text-xs font-bold tracking-wide text-brand-800 uppercase">Demo controls</p>
@@ -356,11 +359,78 @@ export function DevTools() {
             Skip 8 days
           </button>
         </form>
+        <form action={cbAction} onSubmit={() => setLastUsed('chargeback')} className="col-span-2">
+          <button disabled={disputing} className="touch-target flex w-full items-center justify-center gap-1.5 rounded-full bg-white px-3 py-2.5 text-xs font-bold text-critical-ink ring-1 ring-line hover:bg-[#fde7e7] disabled:opacity-60">
+            {disputing ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> : <ShieldAlert className="size-3.5" aria-hidden />}
+            Buyer’s bank disputes the latest sale
+          </button>
+        </form>
       </div>
       <div className="mt-3 empty:hidden">
         <Feedback state={last} />
       </div>
     </div>
+  );
+}
+
+// ---- Disputes ---------------------------------------------------------------------
+
+/**
+ * What the bank needs to side with the vendor: who bought, what was delivered,
+ * where and when. Pre-filled with what was sent before, so it can be corrected.
+ */
+export function DisputeEvidenceForm({ dispute, buyerEmail }: { dispute: Dispute; buyerEmail?: string }) {
+  const [state, action, sending] = useActionState(submitDisputeEvidence, { status: 'idle' });
+  const e = dispute.evidence;
+  const field = 'mt-1.5 w-full rounded-2xl bg-canvas px-4 py-3 text-sm ring-1 ring-line outline-none focus:ring-2 focus:ring-brand-600';
+  const label = 'text-xs font-semibold text-muted';
+  const id = (k: string) => `${k}-${dispute.id}`;
+  return (
+    <form action={action} className="space-y-3">
+      <input type="hidden" name="disputeId" value={dispute.id} />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor={id('customerName')} className={label}>Buyer’s name</label>
+          <input id={id('customerName')} name="customerName" required minLength={2} defaultValue={e?.customerName ?? ''} autoComplete="off" className={field} />
+        </div>
+        <div>
+          <label htmlFor={id('customerEmail')} className={label}>Buyer’s email</label>
+          <input id={id('customerEmail')} name="customerEmail" type="email" required defaultValue={e?.customerEmail ?? buyerEmail ?? ''} autoComplete="off" className={field} />
+        </div>
+      </div>
+      <div>
+        <label htmlFor={id('serviceDetails')} className={label}>What was sold, and how it was delivered</label>
+        <textarea
+          id={id('serviceDetails')}
+          name="serviceDetails"
+          required
+          minLength={20}
+          maxLength={2000}
+          rows={3}
+          defaultValue={e?.serviceDetails ?? ''}
+          placeholder="Two pairs of Ankara trousers, sent by GIG Logistics (waybill GIG-48213), signed for by the buyer."
+          className={field}
+        />
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_10rem]">
+        <div>
+          <label htmlFor={id('deliveryAddress')} className={label}>Delivery address <span className="font-normal">(optional)</span></label>
+          <input id={id('deliveryAddress')} name="deliveryAddress" defaultValue={e?.deliveryAddress ?? ''} className={field} />
+        </div>
+        <div>
+          <label htmlFor={id('deliveryDate')} className={label}>Delivered on <span className="font-normal">(optional)</span></label>
+          <input id={id('deliveryDate')} name="deliveryDate" type="date" defaultValue={e?.deliveryDate ?? ''} className={field} />
+        </div>
+      </div>
+      <div>
+        <label htmlFor={id('customerPhone')} className={label}>Buyer’s phone <span className="font-normal">(optional)</span></label>
+        <input id={id('customerPhone')} name="customerPhone" inputMode="tel" defaultValue={e?.customerPhone ?? ''} className={field} />
+      </div>
+      <Feedback state={state} />
+      <button disabled={sending} className="touch-target w-full rounded-full bg-brand-800 py-3 text-sm font-bold text-white shadow-sm hover:bg-brand-900 disabled:opacity-60">
+        {sending ? 'Sending…' : e ? 'Update what I sent' : 'Send to the marketplace'}
+      </button>
+    </form>
   );
 }
 

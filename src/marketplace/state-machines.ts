@@ -59,6 +59,23 @@ export const MACHINES = {
       expired: [],
     },
   },
+  dispute: {
+    initial: ['open'],
+    next: {
+      // The disputed money is set aside while open; the bank's decision settles it.
+      open: ['won', 'lost'],
+      won: [],
+      lost: [],
+    },
+  },
+  settlement: {
+    initial: ['in_transit'],
+    next: {
+      // Paystack has paid it out; the bank statement shows it arrived.
+      in_transit: ['deposited'],
+      deposited: [],
+    },
+  },
 } as const satisfies Record<string, { initial: readonly string[]; next: Record<string, readonly string[]> }>;
 
 export type Entity = keyof typeof MACHINES;

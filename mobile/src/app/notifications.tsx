@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { Bell, CircleCheck, Landmark, RotateCcw, ShoppingBag, Undo2, Unlock } from 'lucide-react-native';
+import { Bell, CircleCheck, Landmark, RotateCcw, ShieldAlert, ShieldCheck, ShoppingBag, Undo2, Unlock } from 'lucide-react-native';
 import { useEffect } from 'react';
 import { View } from 'react-native';
 import { api, type AppNotification } from '@/lib/api';
@@ -15,8 +15,12 @@ const ICON: Record<string, { icon: typeof Bell; tone: Tone }> = {
   withdrawal_completed: { icon: CircleCheck, tone: 'brand' },
   withdrawal_failed: { icon: Undo2, tone: 'red' },
   withdrawal_reversed: { icon: Undo2, tone: 'red' },
+  dispute_opened: { icon: ShieldAlert, tone: 'orange' },
+  dispute_answered: { icon: ShieldAlert, tone: 'blue' },
+  dispute_won: { icon: ShieldCheck, tone: 'brand' },
+  dispute_lost: { icon: ShieldAlert, tone: 'red' },
 };
-const SCREENS: Record<string, string> = { home: '/', payouts: '/payouts', activity: '/activity', withdrawals: '/withdrawals' };
+const SCREENS: Record<string, string> = { home: '/', payouts: '/payouts', activity: '/activity', withdrawals: '/withdrawals', disputes: '/disputes' };
 
 export default function Notifications() {
   const q = useNotifications();

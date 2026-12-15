@@ -5,6 +5,7 @@ import {
   ApiError,
   type AppNotification,
   type Balance,
+  type Dispute,
   type EarningsMonth,
   type Limits,
   type Page,
@@ -33,6 +34,7 @@ export const keys = {
   withdrawals: ['withdrawals'] as const,
   limits: ['limits'] as const,
   payoutSchedule: ['payout-schedule'] as const,
+  disputes: ['disputes'] as const,
   notifications: ['notifications'] as const,
 };
 
@@ -51,6 +53,9 @@ export const useLimits = () => useQuery({ queryKey: keys.limits, queryFn: () => 
 /** Automatic payouts: read-only here; they're turned on and off on the web, with an authenticator code. */
 export const usePayoutSchedule = () =>
   useQuery({ queryKey: keys.payoutSchedule, queryFn: () => api.get<PayoutScheduleState>('/v1/me/payout-schedule') });
+
+export const useDisputes = () =>
+  useQuery({ queryKey: keys.disputes, queryFn: () => api.get<{ data: Dispute[] }>('/v1/me/disputes').then((r) => r.data) });
 
 export const useProfile = () => useQuery({ queryKey: keys.me, queryFn: () => api.get<Profile>('/v1/me') });
 export const useBalances = () =>

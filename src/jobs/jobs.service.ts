@@ -9,6 +9,7 @@ import { AutoPayoutsService } from '../marketplace/auto-payouts.service.js';
 import { PayoutsService } from '../marketplace/payouts.service.js';
 import { ApprovalsService } from '../marketplace/approvals.service.js';
 import { RefundsService } from '../marketplace/refunds.service.js';
+import { SettlementsService } from '../marketplace/settlements.service.js';
 import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import { NotificationsService, type OutboxRow } from '../notifications/notifications.service.js';
 import { ReconService } from '../recon/recon.service.js';
@@ -48,6 +49,7 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     @Inject(WithdrawalsService) private readonly withdrawals: WithdrawalsService,
     @Inject(AutoPayoutsService) private readonly autoPayouts: AutoPayoutsService,
     @Inject(RefundsService) private readonly refunds: RefundsService,
+    @Inject(SettlementsService) private readonly settlements: SettlementsService,
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
     @Inject(ReconService) private readonly recon: ReconService,
     @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
@@ -70,6 +72,8 @@ export class JobsService implements OnApplicationBootstrap, OnApplicationShutdow
     this.every('push', 2_000, () => this.notifications.sendPending());
     this.every('push-receipts', 5 * 60_000, () => this.notifications.checkReceipts());
     this.every('approvals', 5 * 60_000, () => this.approvals.expireDue());
+    // Paystack settles once a day; hourly picks each one up soon after.
+    this.every('settlements', 60 * 60_000, () => this.settlements.sync());
     if (this.config.reconIntervalMinutes > 0) this.every('reconcile', this.config.reconIntervalMinutes * 60_000, () => this.reconcile());
     this.logger.log('background jobs started');
   }

@@ -1,4 +1,4 @@
-import { ArrowLeftRight, CalendarClock, Hourglass, Landmark, ListFilter, ShoppingBag } from 'lucide-react';
+import { ArrowLeftRight, CalendarClock, Hourglass, Landmark, ListFilter, ShieldAlert, ShoppingBag } from 'lucide-react';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { ActivityList } from '@/components/activity';
@@ -27,10 +27,11 @@ export default function HomePage({ searchParams }: PageProps<'/'>) {
 
 async function Home({ searchParams }: { searchParams: PageProps<'/'>['searchParams'] }) {
   const sp = await searchParams;
-  const [vendor, { balances }, payouts] = await Promise.all([me.profile(), me.balances(), me.payouts()]);
+  const [vendor, { balances }, payouts, disputes] = await Promise.all([me.profile(), me.balances(), me.payouts(), me.disputes()]);
+  const needsAnswer = disputes.data.filter((d) => d.status === 'open' && !d.response);
   const currencies = balances.length ? balances.map((b) => b.currency) : ['NGN'];
   const ccy = typeof sp.ccy === 'string' && currencies.includes(sp.ccy) ? sp.ccy : currencies.includes('NGN') ? 'NGN' : currencies[0]!;
-  const balance = balances.find((b) => b.currency === ccy) ?? { currency: ccy, available: '0', pending: '0' };
+  const balance = balances.find((b) => b.currency === ccy) ?? { currency: ccy, available: '0', pending: '0', owed: '0' };
   const [activity, earnings] = await Promise.all([me.activity({ limit: 6 }), me.earnings(ccy, 1)]);
 
   const thisMonth = earnings.months.at(-1);
@@ -72,6 +73,31 @@ async function Home({ searchParams }: { searchParams: PageProps<'/'>['searchPara
               </Link>
             ))}
           </nav>
+
+          {needsAnswer.length || BigInt(balance.owed) > 0n ? (
+            <Link href="/disputes" className="block">
+              <Card className="flex items-center gap-4 p-4 ring-[#f1d58a] transition hover:ring-[#e0b84a]">
+                <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#fff4d6] text-warning-ink">
+                  <ShieldAlert className="size-5" aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  {needsAnswer.length ? (
+                    <>
+                      <p className="text-sm font-bold">
+                        {needsAnswer.length === 1 ? 'A buyer’s bank is disputing a payment' : `${needsAnswer.length} payments are disputed`}
+                      </p>
+                      <p className="text-xs text-muted">Tell us what happened so we can answer the bank.</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="text-sm font-bold">You owe {formatMoney(balance.owed, ccy)}</p>
+                      <p className="text-xs text-muted">From a lost dispute. Your next sales pay it off first.</p>
+                    </>
+                  )}
+                </div>
+              </Card>
+            </Link>
+          ) : null}
 
           {next ? (
             <Link href="/payouts" className="block">

@@ -58,6 +58,10 @@ function friendly(err: ApiError): string {
       return 'Your payout account was changed recently, so withdrawals are paused until the safety hold ends.';
     case 'rate_limited':
       return 'Too many tries for now. Wait a while and try again.';
+    case 'dispute_answered':
+      return 'The marketplace has already answered the bank with what you sent.';
+    case 'dispute_closed':
+      return 'The bank has already decided this dispute.';
     case 'invalid_code':
       return 'That code didn’t work. Type the newest code your authenticator app shows.';
     case 'step_up_enrolment_required':
@@ -246,6 +250,37 @@ export async function turnOffPayoutSchedule(): Promise<ActionState> {
   }
 }
 
+// ---- Disputes ----------------------------------------------------------------------
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The vendor's side of a disputed sale; the marketplace sends it to the buyer's bank. */
+export async function submitDisputeEvidence(_: ActionState, formData: FormData): Promise<ActionState> {
+  const id = String(formData.get('disputeId') ?? '');
+  const text = (k: string) => String(formData.get(k) ?? '').trim();
+  const evidence = {
+    customerName: text('customerName'),
+    customerEmail: text('customerEmail'),
+    serviceDetails: text('serviceDetails'),
+    ...(text('customerPhone') ? { customerPhone: text('customerPhone') } : {}),
+    ...(text('deliveryAddress') ? { deliveryAddress: text('deliveryAddress') } : {}),
+    ...(text('deliveryDate') ? { deliveryDate: text('deliveryDate') } : {}),
+  };
+  if (!UUID.test(id)) return { status: 'error', message: 'Invalid request.' };
+  if (evidence.customerName.length < 2) return { status: 'error', message: 'Enter the buyer’s name.' };
+  if (!/^\S+@\S+\.\S+$/.test(evidence.customerEmail)) return { status: 'error', message: 'Enter the buyer’s email address.' };
+  if (evidence.serviceDetails.length < 20) {
+    return { status: 'error', message: 'Say what was sold and how it was delivered (at least a sentence): the bank decides on this.' };
+  }
+  try {
+    await asVendor.put(`/v1/me/disputes/${id}/evidence`, evidence);
+    refresh();
+    return { status: 'ok', message: 'Sent to the marketplace. You can change it until they answer the bank.' };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
 // ---- Verification ------------------------------------------------------------------
 
 export async function verifyBvn(_: ActionState, formData: FormData): Promise<ActionState> {
@@ -377,6 +412,35 @@ export async function fastForward(): Promise<ActionState> {
   } catch (err) {
     return fail(err);
   }
+}
+
+/** Plays the buyer's bank: disputes the vendor's latest paid sale. */
+export async function simulateChargeback(): Promise<ActionState> {
+  requireDevTools();
+  try {
+    const vendorId = (await me.profile()).id;
+    const orders = await asMarketplace.get<{ data: Order[] }>(`/v1/vendors/${vendorId}/orders`);
+    const order = orders.data.find((o) => o.status !== 'awaiting_payment' && BigInt(o.amount) > BigInt(o.refundedAmount) + BigInt(o.disputedAmount));
+    if (!order) return { status: 'error', message: 'Simulate a sale first.' };
+    await asMarketplace.post(`/dev/paystack/charges/${order.paystackReference}/dispute`, { reason: 'fraud' });
+    await asMarketplace.post('/dev/jobs/run', {});
+    refresh();
+    return { status: 'ok', message: 'The buyer’s bank disputed your latest sale. See Disputes.' };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/** Plays the bank deciding a dispute. */
+export async function simulateDisputeOutcome(formData: FormData) {
+  requireDevTools();
+  await accessToken();
+  const id = String(formData.get('disputeId') ?? '');
+  const outcome = String(formData.get('outcome'));
+  if (!UUID.test(id) || !['won', 'lost'].includes(outcome)) return;
+  await asMarketplace.post(`/dev/paystack/disputes/${id}/${outcome}`, {});
+  await asMarketplace.post('/dev/jobs/run', {});
+  refresh();
 }
 
 /** Plays Paystack: settles a transfer, then runs the webhook worker. */

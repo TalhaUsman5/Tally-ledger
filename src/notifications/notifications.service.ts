@@ -19,6 +19,7 @@ export interface OutboxRow {
     to?: number;
     event?: string;
     reason?: string;
+    disputeId?: string;
     schedule?: { currency: string; frequency: string; weekday: number | null; minAmount: string };
   };
 }
@@ -86,6 +87,8 @@ export class NotificationsService {
       drafts = await this.draftBankChange(sql, row.tenant_id, row.payload.payoutAccountId);
     } else if (row.topic === 'vendor.auto_payout' && row.payload.vendorId && row.payload.event) {
       drafts = await this.draftAutoPayout(sql, row.tenant_id, row.payload.vendorId, row.payload);
+    } else if (row.topic === 'vendor.dispute' && row.payload.disputeId && row.payload.event) {
+      drafts = await this.draftDispute(sql, row.tenant_id, row.payload.disputeId, row.payload.event);
     } else if (row.topic === 'vendor.kyc_tier_changed' && row.payload.vendorId && row.payload.to !== undefined) {
       drafts = [draftKycChange(row.payload.vendorId, row.payload.from ?? 0, row.payload.to)];
     }
@@ -130,6 +133,37 @@ export class NotificationsService {
        ON CONFLICT (outbox_id, user_id) DO NOTHING`,
       [row.tenant_id, row.id.toString(), t.title, t.body, { change: row.payload.change, screen: 'profile' }, row.payload.userId],
     );
+  }
+
+  /** A buyer's bank disputing a payment, and how it ends. */
+  private async draftDispute(sql: Sql, tenantId: string, disputeId: string, event: string): Promise<Draft[]> {
+    const d = await sql.maybeOne<{ vendor_id: string; order_id: string; currency: string; amount: bigint; vendor_part: bigint; debt: bigint; due_at: Date | null; marketplace: string }>(
+      `SELECT d.vendor_id, d.order_id, d.currency, d.amount, d.vendor_part, d.debt, d.due_at, t.name AS marketplace
+       FROM disputes d JOIN tenants t ON t.id = d.tenant_id WHERE d.tenant_id = $1 AND d.id = $2`,
+      [tenantId, disputeId],
+    );
+    if (!d) return [];
+    const amount = formatMinor(d.amount, d.currency);
+    const base = { vendorId: d.vendor_id, kind: `dispute_${event}`, data: { disputeId, orderId: d.order_id, screen: 'disputes' } };
+    switch (event) {
+      case 'opened': {
+        const by = d.due_at ? ` by ${d.due_at.toLocaleDateString('en-NG', { dateStyle: 'medium', timeZone: 'Africa/Lagos' })}` : '';
+        return [{ ...base, title: 'Payment disputed', body: `A buyer’s bank is disputing a ${amount} payment. The money is set aside until the bank decides. Tell ${d.marketplace} what happened${by}: open the dispute to add delivery details.` }];
+      }
+      case 'answered':
+        return [{ ...base, title: 'Dispute answered', body: `${d.marketplace} sent your evidence to the buyer’s bank. We’ll tell you what it decides.` }];
+      case 'won':
+        return [{ ...base, title: 'Dispute won', body: `The buyer’s bank decided in your favour. The ${amount} set aside is released.` }];
+      case 'lost': {
+        if (d.vendor_part === 0n) {
+          return [{ ...base, title: 'Dispute lost', body: `The buyer’s bank decided for the buyer, who gets the ${amount} back. The order won’t be paid out.` }];
+        }
+        const owed = d.debt > 0n ? ` Your balance didn’t cover ${formatMinor(d.debt, d.currency)} of it, which comes out of your next sales.` : '';
+        return [{ ...base, title: 'Dispute lost', body: `The buyer’s bank decided for the buyer. ${formatMinor(d.vendor_part, d.currency)} came out of your earnings.${owed}` }];
+      }
+      default:
+        return [];
+    }
   }
 
   /** Automatic payouts turned on, changed or off (each could be someone else's doing), or a day skipped. */

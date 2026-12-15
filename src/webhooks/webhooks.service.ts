@@ -4,6 +4,7 @@ import { type Alerts, ALERTS } from '../common/alerts.js';
 import { AppError, Errors } from '../common/errors.js';
 import { Database } from '../db/database.js';
 import { OrdersService } from '../marketplace/orders.service.js';
+import { DisputesService } from '../marketplace/disputes.service.js';
 import { RefundsService } from '../marketplace/refunds.service.js';
 import { WithdrawalsService } from '../marketplace/withdrawals.service.js';
 import { InvalidWebhookError, PAYMENT_PROVIDER, type PaymentProvider, type SubjectKind } from '../payments/provider.js';
@@ -52,6 +53,7 @@ export class WebhooksService {
     @Inject(OrdersService) private readonly orders: OrdersService,
     @Inject(WithdrawalsService) private readonly withdrawals: WithdrawalsService,
     @Inject(RefundsService) private readonly refunds: RefundsService,
+    @Inject(DisputesService) private readonly disputes: DisputesService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ALERTS) private readonly alerts: Alerts,
   ) {}
@@ -198,6 +200,8 @@ export class WebhooksService {
       case 'refund':
         await this.refunds.syncByProviderId(ref);
         return;
+      case 'dispute':
+        return this.disputes.syncFromProvider(ref);
       default:
         return;
     }

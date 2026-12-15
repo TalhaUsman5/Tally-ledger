@@ -6,10 +6,12 @@ import { CoreModule } from './core.module.js';
 import { JobsService } from './jobs/jobs.service.js';
 import { ApprovalsService } from './marketplace/approvals.service.js';
 import { AutoPayoutsService } from './marketplace/auto-payouts.service.js';
+import { DisputesService } from './marketplace/disputes.service.js';
 import { KycService } from './marketplace/kyc.service.js';
 import { OrdersService } from './marketplace/orders.service.js';
 import { PayoutsService } from './marketplace/payouts.service.js';
 import { RefundsService } from './marketplace/refunds.service.js';
+import { SettlementsService } from './marketplace/settlements.service.js';
 import { VendorsService } from './marketplace/vendors.service.js';
 import { WithdrawalsService } from './marketplace/withdrawals.service.js';
 import { NotificationsService } from './notifications/notifications.service.js';
@@ -24,6 +26,8 @@ const services = [
   VendorsService,
   OrdersService,
   RefundsService,
+  DisputesService,
+  SettlementsService,
   PayoutsService,
   WithdrawalsService,
   AutoPayoutsService,

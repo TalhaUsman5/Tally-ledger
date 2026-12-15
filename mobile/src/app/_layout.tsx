@@ -60,6 +60,7 @@ function RootStack({ ready }: { ready: boolean }) {
           <Stack.Screen name="convert" options={{ presentation: 'modal' }} />
           <Stack.Screen name="notifications" />
           <Stack.Screen name="withdrawals" />
+          <Stack.Screen name="disputes" />
         </Stack.Protected>
         <Stack.Protected guard={status === 'signedOut'}>
           <Stack.Screen name="sign-in" />

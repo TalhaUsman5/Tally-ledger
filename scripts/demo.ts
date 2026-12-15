@@ -24,8 +24,19 @@ async function call(method: string, path: string, body?: object, opts: { key?: s
 
 async function balances(vendorId: string) {
   const res = await call('GET', `/v1/vendors/${vendorId}/balances`);
-  const ngn = res.body.balances.find((b: { currency: string }) => b.currency === 'NGN') ?? { available: '0', pending: '0' };
-  show('vendor balance', `available ${naira(ngn.available)} · pending ${naira(ngn.pending)}`);
+  const ngn = res.body.balances.find((b: { currency: string }) => b.currency === 'NGN') ?? { available: '0', pending: '0', owed: '0' };
+  const owed = BigInt(ngn.owed ?? '0') > 0n ? ` · owes ${naira(ngn.owed)}` : '';
+  show('vendor balance', `available ${naira(ngn.available)} · pending ${naira(ngn.pending)}${owed}`);
+}
+
+/** The bank statement goes up as CSV, as a bank exports it. */
+async function uploadStatement(csv: string) {
+  const res = await fetch(`${BASE}/v1/ops/bank-statements?currency=NGN&fileName=statement.csv`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${KEY}`, 'content-type': 'text/csv' },
+    body: csv,
+  });
+  return { status: res.status, body: await res.json() };
 }
 
 const runJobs = (now?: Date) => call('POST', '/dev/jobs/run', now ? { now: now.toISOString() } : {}, { auth: false, key: null });
@@ -75,6 +86,38 @@ await balances(vendor.body.id);
 step('Try to withdraw more than is available');
 const over = await call('POST', `/v1/vendors/${vendor.body.id}/withdrawals`, { currency: 'NGN', amount: '2000000' });
 show(`HTTP ${over.status}`, over.body.error.code);
+
+step('The buyer’s bank disputes the order (a chargeback) after the vendor was paid');
+// ₦25,000 was paid and ₦5,000 refunded, so ₦20,000 is still in dispute.
+const disputed = await call('POST', `/dev/paystack/charges/${order.body.paystackReference}/dispute`, { amount: '2000000', reason: 'fraud' }, { auth: false, key: null });
+await runJobs();
+show('order', `${naira((await call('GET', `/v1/orders/${order.body.id}`)).body.disputedAmount)} set aside`);
+await balances(vendor.body.id);
+
+step('The bank decides for the buyer; the vendor’s next sale pays off what they owe');
+await call('POST', `/dev/paystack/disputes/${disputed.body.disputeId}/lost`, {}, { auth: false, key: null });
+await runJobs();
+const next = await call('POST', '/v1/orders', { ...orderBody, amount: '1500000' });
+await call('POST', `/dev/paystack/charges/${next.body.paystackReference}/succeed`, {}, { auth: false, key: null });
+await runJobs();
+await call('POST', `/v1/orders/${next.body.id}/fulfil`);
+await runJobs(new Date(Date.now() + 8 * 86_400_000));
+await balances(vendor.body.id);
+
+step('Paystack settles to the bank; the statement shows it arrived (three-way reconciliation)');
+const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
+await call('POST', '/dev/paystack/settle', { on: today }, { auth: false, key: null });
+const settlements = await call('GET', `/v1/ops/settlements?from=${today}&to=${today}`);
+const s = settlements.body.data.find((x: { status: string }) => x.status === 'in_transit') ?? settlements.body.data[0];
+show('Paystack paid out', `${naira(s.amount)} = charges ${naira(s.gross)} − fees ${naira(s.fees)} − refunds and chargebacks ${naira(s.deductions)}`);
+show('ledger vs Paystack', s.breaks === 0 ? 'every line agrees' : `${s.breaks} break(s)`);
+const day = today.split('-').reverse().join('/');
+const statement = await uploadStatement(
+  `Trans Date,Narration,Debit,Credit,Balance\n${day},PAYSTACK SETTLEMENT ${s.providerSettlementId},,${(Number(s.amount) / 100).toFixed(2)},\n${day},SMS ALERT CHARGES,4.00,,\n`,
+);
+show('bank statement', `${statement.body.lines} lines read, ${statement.body.matched} settlement matched to its deposit`);
+const after = await call('GET', `/v1/ops/settlements/${s.id}`);
+show('settlement', `${after.body.status}, ${after.body.deposit ? `arrived ${after.body.deposit.postedOn}` : 'not seen at the bank'}`);
 
 step('Reconciliation');
 const recon = await call('GET', '/v1/reconciliation');

@@ -124,6 +124,7 @@ export type Statement = Schemas['StatementResponse'];
 export type StatementLine = Schemas['StatementLineResponse'];
 export type PayoutScheduleState = Schemas['PayoutScheduleStateResponse'];
 export type PayoutRun = Schemas['PayoutRunResponse'];
+export type Dispute = Schemas['VendorDisputeResponse'];
 
 // ---- Typed reads ------------------------------------------------------------
 
@@ -145,6 +146,7 @@ export const me = {
   security: () => asVendor.get<SecurityState>('/v1/security'),
   limits: () => asVendor.get<Limits>('/v1/me/limits'),
   payoutSchedule: () => asVendor.get<PayoutScheduleState>('/v1/me/payout-schedule'),
+  disputes: () => asVendor.get<Schemas['VendorDisputeListResponse']>('/v1/me/disputes'),
   statement: (month: string, currency: string) =>
     asVendor.get<Statement>(`/v1/me/statements/${encodeURIComponent(month)}?currency=${encodeURIComponent(currency)}`),
 };

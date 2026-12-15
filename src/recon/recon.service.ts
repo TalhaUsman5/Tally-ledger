@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { AUDIT_CHAIN_BREAKS_SQL } from '../audit/audit.service.js';
 import { Database } from '../db/database.js';
 import { CLOSED_PERIOD_BREAKS_SQL } from '../ledger/books.service.js';
+import { DEPOSIT_WINDOW_DAYS } from './bank-statement.js';
 
 export interface ReconCheck {
   name: string;
@@ -23,8 +24,9 @@ const systemBalance = (code: string) => `
  * operational tables. Every check returns the rows that break it ("breaks");
  * an empty list means the books agree. Run nightly and after incidents.
  *
- * External reconciliation (our records vs Paystack's transaction, transfer and
- * settlement reports) uses the same diff-and-report shape; see docs/DESIGN.md.
+ * The settlement checks are the ledger's side of the three-way reconciliation
+ * with Paystack's settlement reports and the bank statement
+ * (marketplace/settlements.service.ts, docs/DESIGN.md §31).
  */
 @Injectable()
 export class ReconService {
@@ -67,14 +69,14 @@ export class ReconService {
 
     add(
       'escrow',
-      'Each paid order holds (amount - refunds) in escrow; each settled order holds nothing',
+      'Each paid order holds (amount - refunds - chargebacks) in escrow; each settled order holds nothing',
       await q(`SELECT o.id AS order_id, o.status, ab.balance,
-                      CASE WHEN o.status = 'paid' THEN o.amount - o.refunded_amount ELSE 0 END AS expected
+                      CASE WHEN o.status = 'paid' THEN o.amount - o.refunded_amount - o.disputed_amount ELSE 0 END AS expected
                FROM orders o
                JOIN accounts a ON a.tenant_id = o.tenant_id AND a.code = 'escrow:order:' || o.id AND a.currency = o.currency
                JOIN account_balances ab ON ab.account_id = a.id
                WHERE o.tenant_id = $1 AND o.status IN ('paid', 'settled')
-                 AND ab.balance <> CASE WHEN o.status = 'paid' THEN o.amount - o.refunded_amount ELSE 0 END`),
+                 AND ab.balance <> CASE WHEN o.status = 'paid' THEN o.amount - o.refunded_amount - o.disputed_amount ELSE 0 END`),
     );
 
     add(
@@ -119,6 +121,70 @@ export class ReconService {
         `SELECT currency, SUM(vat_amount - vat_refunded)::bigint AS amount FROM payout_holds
          WHERE tenant_id = $1 GROUP BY currency HAVING SUM(vat_amount - vat_refunded) <> 0`,
       ),
+    );
+
+    add(
+      'disputes',
+      'Each open chargeback holds its amount aside; a decided one holds nothing',
+      await q(`SELECT d.id AS dispute_id, d.status, ab.balance, CASE WHEN d.status = 'open' THEN d.amount ELSE 0 END AS expected
+               FROM disputes d
+               JOIN accounts a ON a.tenant_id = d.tenant_id AND a.code = 'dispute:' || d.id AND a.currency = d.currency
+               JOIN account_balances ab ON ab.account_id = a.id
+               WHERE d.tenant_id = $1 AND ab.balance <> CASE WHEN d.status = 'open' THEN d.amount ELSE 0 END`),
+    );
+
+    add(
+      'settlements_in_transit',
+      'Money in transit equals the settlements Paystack paid out that no bank deposit matches yet',
+      await this.compare(
+        tenantId,
+        systemBalance('system:settlements_in_transit'),
+        `SELECT currency, SUM(amount)::bigint AS amount FROM settlements WHERE tenant_id = $1 AND status = 'in_transit' GROUP BY currency`,
+      ),
+    );
+
+    add(
+      'bank',
+      'The bank account in the ledger equals the settlement deposits matched on bank statements',
+      await this.compare(
+        tenantId,
+        systemBalance('system:bank'),
+        `SELECT currency, SUM(amount)::bigint AS amount FROM settlements WHERE tenant_id = $1 AND status = 'deposited' GROUP BY currency`,
+      ),
+    );
+
+    add(
+      'settlement_deposits',
+      `Every settlement arrived at the bank within ${DEPOSIT_WINDOW_DAYS} days, where a statement covers those days`,
+      await q(`SELECT s.id AS settlement_id, s.provider_settlement_id, s.currency, s.amount, s.settled_on::text AS settled_on
+               FROM settlements s
+               WHERE s.tenant_id = $1 AND s.status = 'in_transit'
+                 AND (SELECT max(i.period_to) FROM bank_statement_imports i WHERE i.tenant_id = s.tenant_id AND i.currency = s.currency)
+                     >= s.settled_on + ${DEPOSIT_WINDOW_DAYS}
+               ORDER BY s.settled_on`),
+    );
+
+    add(
+      'settlement_lines',
+      "Every line of every settlement agrees with the ledger (or a person has resolved it)",
+      await q(`SELECT kind, reference, details FROM recon_exceptions
+               WHERE tenant_id = $1 AND status = 'open' AND (kind LIKE 'settlement_line_%' OR kind = 'settlement_total_mismatch')
+               ORDER BY id`),
+    );
+
+    add(
+      'charges_settled',
+      'Every charge the ledger captured was in a settlement within two days (from the first settled charge on)',
+      await q(`WITH first AS (
+                 SELECT o.currency, min(o.paid_at) AS paid_at FROM settlement_lines l
+                 JOIN orders o ON o.tenant_id = l.tenant_id AND o.paystack_reference = l.reference
+                 WHERE l.tenant_id = $1 AND l.kind = 'charge' GROUP BY o.currency)
+               SELECT o.id AS order_id, o.paystack_reference, o.currency, o.amount, o.paid_at FROM orders o JOIN first f ON f.currency = o.currency
+               WHERE o.tenant_id = $1 AND o.status IN ('paid', 'settled') AND o.paid_at >= f.paid_at
+                 AND NOT EXISTS (SELECT 1 FROM settlement_lines l WHERE l.tenant_id = o.tenant_id AND l.kind = 'charge' AND l.reference = o.paystack_reference)
+                 AND EXISTS (SELECT 1 FROM settlements s WHERE s.tenant_id = o.tenant_id AND s.currency = o.currency
+                             AND s.settled_on >= (o.paid_at AT TIME ZONE 'Africa/Lagos')::date + 2)
+               ORDER BY o.paid_at`),
     );
 
     add('closed_periods', 'Balances snapshotted when the books closed still equal their postings', await q(CLOSED_PERIOD_BREAKS_SQL));

@@ -3,10 +3,14 @@ import {
   type Bank,
   type Charge,
   type ChargeState,
+  type DisputeEvidence,
+  type DisputeState,
   InvalidWebhookError,
   type PaymentProvider,
   type ProviderEvent,
+  type ProviderDispute,
   type ProviderRefund,
+  type ProviderSettlement,
   ProviderRejectedError,
   ProviderUnavailableError,
   type RefundState,
@@ -40,6 +44,17 @@ export function paystackRefundState(status: string): RefundState {
   return 'pending'; // pending, processing, needs-attention
 }
 
+/**
+ * A dispute is 'resolved' with the merchant's answer: merchant-accepted means
+ * the buyer is refunded; declined means the merchant contested and the bank
+ * found for it. 'archived' is closed without the buyer being paid.
+ */
+export function paystackDisputeState(status: string, resolution: string | null | undefined): DisputeState {
+  if (status === 'resolved') return resolution === 'merchant-accepted' ? 'lost' : resolution === 'declined' ? 'won' : 'open';
+  if (status === 'archived') return 'won';
+  return 'open'; // awaiting-merchant-feedback, awaiting-bank-feedback, pending
+}
+
 /** Which Paystack events we act on, and how to find their subject. */
 function paystackSubject(event: string, data: Record<string, unknown>): ProviderEvent['subject'] {
   const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : typeof v === 'number' ? String(v) : null);
@@ -50,6 +65,9 @@ function paystackSubject(event: string, data: Record<string, unknown>): Provider
   } else if (event === 'transfer.success' || event === 'transfer.failed' || event === 'transfer.reversed') {
     const reference = str(data.reference);
     if (reference) subject = { kind: 'transfer', reference };
+  } else if (event.startsWith('charge.dispute.')) {
+    const reference = str(data.id);
+    if (reference) subject = { kind: 'dispute', reference };
   } else if (event.startsWith('refund.')) {
     const reference = str(data.id) ?? str(data.refund_id);
     if (reference) subject = { kind: 'refund', reference };
@@ -99,8 +117,22 @@ interface PaystackEnvelope<T> {
   status: boolean;
   message: string;
   data: T;
-  meta?: { next?: string | null };
+  meta?: { next?: string | null; page?: number; pageCount?: number };
 }
+
+interface PaystackDispute {
+  id: number | string;
+  refund_amount: number | null;
+  currency: string;
+  status: string;
+  resolution: string | null;
+  category: string | null;
+  due_at: string | null;
+  transaction: { reference: string; amount: number; currency: string };
+}
+
+/** YYYY-MM-DD in Lagos. */
+const lagosDay = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
 
 const toNumber = (amount: bigint): number => {
   if (amount > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('amount too large for the Paystack API');
@@ -179,6 +211,84 @@ export class PaystackProvider implements PaymentProvider {
     return data ? { refundId, state: paystackRefundState(data.status), providerStatus: data.status } : null;
   }
 
+  async fetchDispute(disputeId: string): Promise<ProviderDispute | null> {
+    const data = await this.maybe(() => this.call<PaystackDispute>('GET', `/dispute/${encodeURIComponent(disputeId)}`));
+    return data ? this.disputeView(data) : null;
+  }
+
+  /**
+   * Paystack wants a file with every answer: the evidence (or the acceptance)
+   * goes up as a text file to the upload URL it signs, then the dispute is
+   * resolved naming that file. Contesting also records the evidence fields.
+   */
+  async respondToDispute(input: Parameters<PaymentProvider['respondToDispute']>[0]): Promise<ProviderDispute> {
+    const id = encodeURIComponent(input.disputeId);
+    let evidenceId: number | undefined;
+    if (input.decision === 'contest') {
+      if (!input.evidence) throw new ProviderRejectedError('Contesting a dispute needs evidence');
+      const e: DisputeEvidence = input.evidence;
+      const created = await this.call<{ id: number }>('POST', `/dispute/${id}/evidence`, {
+        customer_email: e.customerEmail,
+        customer_name: e.customerName,
+        customer_phone: e.customerPhone ?? '',
+        service_details: e.serviceDetails,
+        delivery_address: e.deliveryAddress,
+        delivery_date: e.deliveryDate,
+      });
+      evidenceId = created.id;
+    }
+    const fileName = `dispute-${input.disputeId}-${input.decision}.txt`;
+    const upload = await this.call<{ signedUrl: string; fileName: string }>(
+      'GET',
+      `/dispute/${id}/upload_url?${new URLSearchParams({ upload_filename: fileName })}`,
+    );
+    const body = [input.message, ...(input.evidence ? Object.entries(input.evidence).map(([k, v]) => `${k}: ${v}`) : [])].join('\n');
+    let put: Response;
+    try {
+      put = await fetch(upload.signedUrl, { method: 'PUT', body, signal: AbortSignal.timeout(this.timeoutMs) });
+    } catch (err) {
+      throw new ProviderUnavailableError(`dispute upload: ${(err as Error).message}`);
+    }
+    if (!put.ok) throw new ProviderUnavailableError(`dispute upload: HTTP ${put.status}`);
+    const data = await this.call<PaystackDispute>('PUT', `/dispute/${id}/resolve`, {
+      resolution: input.decision === 'accept' ? 'merchant-accepted' : 'declined',
+      message: input.message,
+      refund_amount: toNumber(input.amount),
+      uploaded_filename: upload.fileName,
+      ...(evidenceId ? { evidence: evidenceId } : {}),
+    });
+    return this.disputeView(data);
+  }
+
+  /**
+   * Settlements and the charges in each. Paystack itemises a settlement's
+   * charges but not what it deducted (refunds, chargebacks), so a settlement
+   * with deductions arrives with lines that don't add up to its amount, which
+   * reconciliation reports for a person to check against the dashboard.
+   */
+  async listSettlements(input: { from: string; to: string }): Promise<ProviderSettlement[]> {
+    const settlements = await this.pages<{
+      id: number;
+      status: string;
+      currency: string;
+      total_amount: number;
+      settlement_date: string;
+    }>(`/settlement?${new URLSearchParams({ from: `${input.from}T00:00:00.000Z`, to: `${input.to}T23:59:59.999Z` })}`);
+    const out: ProviderSettlement[] = [];
+    for (const s of settlements) {
+      const charges = await this.pages<{ reference: string; amount: number; fees: number | null }>(`/settlement/${s.id}/transactions?`);
+      out.push({
+        settlementId: String(s.id),
+        currency: s.currency,
+        settledOn: lagosDay(s.settlement_date),
+        state: s.status === 'success' ? 'paid' : s.status === 'failed' ? 'failed' : 'pending',
+        amount: BigInt(s.total_amount),
+        lines: charges.map((c) => ({ kind: 'charge', reference: c.reference, amount: BigInt(c.amount), fees: BigInt(c.fees ?? 0) })),
+      });
+    }
+    return out;
+  }
+
   async listBanks(currency: string): Promise<Bank[]> {
     // Paged by cursor; Nigeria has a few hundred banks and fintechs.
     const banks: Bank[] = [];
@@ -225,6 +335,31 @@ export class PaystackProvider implements PaymentProvider {
     return parsePaystackWebhook(rawBody, headers, this.secretKey);
   }
 
+  private disputeView(d: PaystackDispute): ProviderDispute {
+    return {
+      disputeId: String(d.id),
+      chargeReference: d.transaction.reference,
+      amount: BigInt(d.refund_amount ?? d.transaction.amount),
+      currency: d.currency ?? d.transaction.currency,
+      state: paystackDisputeState(d.status, d.resolution),
+      reason: d.category ?? null,
+      dueAt: d.due_at ? new Date(d.due_at) : null,
+      providerStatus: d.resolution ? `${d.status}:${d.resolution}` : d.status,
+    };
+  }
+
+  /** Every page of a page-numbered list (at most 50 pages of 100). */
+  private async pages<T>(path: string): Promise<T[]> {
+    const all: T[] = [];
+    for (let page = 1; page <= 50; page++) {
+      const sep = path.endsWith('?') ? '' : '&';
+      const env = await this.envelope<T[]>('GET', `${path}${sep}${new URLSearchParams({ perPage: '100', page: String(page) })}`);
+      all.push(...env.data);
+      if (!env.meta?.pageCount || page >= env.meta.pageCount) break;
+    }
+    return all;
+  }
+
   private async maybe<T>(fn: () => Promise<T>): Promise<T | null> {
     try {
       return await fn();
@@ -234,11 +369,11 @@ export class PaystackProvider implements PaymentProvider {
     }
   }
 
-  private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  private async call<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
     return (await this.envelope<T>(method, path, body)).data;
   }
 
-  private async envelope<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<PaystackEnvelope<T>> {
+  private async envelope<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<PaystackEnvelope<T>> {
     let response: Response;
     try {
       response = await fetch(`${this.baseUrl}${path}`, {

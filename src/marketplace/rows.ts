@@ -62,6 +62,8 @@ export interface OrderRow {
   authorization_url: string | null;
   paystack_fee: bigint | null;
   refunded_amount: bigint;
+  /** Open and lost chargebacks. */
+  disputed_amount: bigint;
   paid_at: Date | null;
   settled_at: Date | null;
   created_at: Date;
@@ -126,6 +128,81 @@ export interface WithdrawalRow {
   updated_at: Date;
 }
 
+export type DisputeStatus = 'open' | 'won' | 'lost';
+
+export interface DisputeEvidenceInput {
+  customerName: string;
+  customerEmail: string;
+  customerPhone?: string;
+  serviceDetails: string;
+  deliveryAddress?: string;
+  deliveryDate?: string;
+}
+
+export interface DisputeRow {
+  id: string;
+  tenant_id: string;
+  order_id: string;
+  vendor_id: string;
+  provider_dispute_id: string;
+  currency: string;
+  claimed_amount: bigint;
+  amount: bigint;
+  stage: 'escrow' | 'pending' | 'available';
+  vendor_part: bigint;
+  commission_part: bigint;
+  vat_part: bigint;
+  debt: bigint;
+  status: DisputeStatus;
+  reason: string | null;
+  provider_status: string;
+  due_at: Date | null;
+  evidence: DisputeEvidenceInput | null;
+  evidence_by: string | null;
+  evidence_at: Date | null;
+  response: 'accepted' | 'contested' | null;
+  responded_by: string | null;
+  responded_at: Date | null;
+  hold_journal_id: string;
+  close_journal_id: string | null;
+  created_at: Date;
+  updated_at: Date;
+  resolved_at: Date | null;
+}
+
+/** For staff. Vendors get vendorDisputeView: no actor ids. */
+export const disputeView = (d: DisputeRow) => ({
+  ...vendorDisputeView(d),
+  stage: d.stage,
+  commissionPart: d.commission_part.toString(),
+  vatPart: d.vat_part.toString(),
+  providerDisputeId: d.provider_dispute_id,
+  providerStatus: d.provider_status,
+  evidenceBy: d.evidence_by,
+  respondedBy: d.responded_by,
+});
+
+export const vendorDisputeView = (d: DisputeRow) => ({
+  id: d.id,
+  orderId: d.order_id,
+  vendorId: d.vendor_id,
+  status: d.status,
+  currency: d.currency,
+  claimedAmount: d.claimed_amount.toString(),
+  amount: d.amount.toString(),
+  /** What came out of the vendor's share (0 while the order wasn't settled). */
+  vendorPart: d.vendor_part.toString(),
+  debt: d.debt.toString(),
+  reason: d.reason,
+  dueAt: d.due_at?.toISOString() ?? null,
+  evidence: d.evidence,
+  evidenceAt: d.evidence_at?.toISOString() ?? null,
+  response: d.response,
+  respondedAt: d.responded_at?.toISOString() ?? null,
+  createdAt: d.created_at.toISOString(),
+  resolvedAt: d.resolved_at?.toISOString() ?? null,
+});
+
 export interface FxQuoteRow {
   id: string;
   tenant_id: string;
@@ -148,6 +225,7 @@ export const orderView = (o: OrderRow) => ({
   currency: o.currency,
   amount: o.amount.toString(),
   refundedAmount: o.refunded_amount.toString(),
+  disputedAmount: o.disputed_amount.toString(),
   commissionBps: o.commission_bps,
   vatBps: o.vat_bps,
   paystackReference: o.paystack_reference,

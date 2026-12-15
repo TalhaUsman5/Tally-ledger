@@ -12,7 +12,7 @@ const TABS: { href: string; label: string; icon: LucideIcon; match: (p: string) 
   { href: '/analytics', label: 'Analytics', icon: ChartColumn, match: (p) => p.startsWith('/analytics') },
   { href: '/payouts', label: 'Payouts', icon: Hourglass, match: (p) => p.startsWith('/payouts') },
   { href: '/wallets', label: 'Wallets', icon: Wallet, match: (p) => p.startsWith('/wallets') },
-  { href: '/profile', label: 'Profile', icon: User, match: (p) => p.startsWith('/profile') || p.startsWith('/statements') },
+  { href: '/profile', label: 'Profile', icon: User, match: (p) => p.startsWith('/profile') || p.startsWith('/statements') || p.startsWith('/disputes') },
 ];
 
 /**

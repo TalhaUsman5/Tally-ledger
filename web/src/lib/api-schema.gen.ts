@@ -137,6 +137,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/disputes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Payments a buyer’s bank is disputing (chargebacks), open ones first */
+        get: operations["MeController_listDisputes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/disputes/{disputeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["MeController_getDispute"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/disputes/{disputeId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Tell the marketplace what happened: who bought, what was delivered, where and when
+         * @description The marketplace sends it to the buyer’s bank if it contests the dispute. Can be revised until the marketplace answers.
+         */
+        put: operations["MeController_submitEvidence"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/payout-schedule": {
         parameters: {
             query?: never;
@@ -585,6 +638,149 @@ export interface paths {
         put?: never;
         /** Ask the bank who holds an account, to show before saving it. Rate limited to 20 an hour. */
         post: operations["BanksController_resolve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/disputes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chargebacks, open ones first */
+        get: operations["OpsController_listDisputes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/disputes/{disputeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["OpsController_getDispute"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/disputes/{disputeId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["OpsController_disputeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/disputes/{disputeId}/respond": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer the buyer’s bank: accept (the buyer is refunded) or contest with the vendor’s evidence. Audited.
+         * @description Contesting needs the vendor to have given evidence. Accepting closes the dispute as lost.
+         */
+        post: operations["OpsController_respondToDispute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Paystack settlements, each checked three ways: against the ledger, and against the bank statement
+         * @description Also what is in transit (paid out, not yet seen at the bank) and bank credits no settlement explains.
+         */
+        get: operations["OpsController_listSettlements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/settlements/{settlementId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One settlement, line by line, with what the ledger says about each */
+        get: operations["OpsController_getSettlement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/settlements/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fetch settlements from Paystack now (the worker does it hourly). Safe to repeat. */
+        post: operations["OpsController_syncSettlements"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/bank-statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload the bank statement (CSV) for the account Paystack settles to; its credits are matched to settlements
+         * @description Send the file as the body with Content-Type: text/csv. Columns are found by name: a date, a narration or description, and credit and debit (or one signed amount); balance is optional. Dates are day first. Lines already imported from an overlapping statement are skipped. Staff, or the marketplace’s backend with its API key (to upload statements automatically).
+         */
+        post: operations["OpsController_importBankStatement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1439,6 +1635,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/dev/paystack/charges/{reference}/dispute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Simulate the buyer's bank disputing a paid charge, then deliver charge.dispute.create */
+        post: operations["DevController_dispute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dev/paystack/disputes/{disputeId}/{outcome}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Simulate the bank's decision (won | lost), then deliver charge.dispute.resolve. Takes Paystack's dispute id or ours. */
+        post: operations["DevController_resolveDispute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dev/paystack/settle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Simulate Paystack's daily settlement (every marketplace's charges so far), then sync settlements */
+        post: operations["DevController_settle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dev/jobs/run": {
         parameters: {
             query?: never;
@@ -1523,6 +1770,93 @@ export interface components {
              * @description Required for role vendor
              */
             vendorId?: string;
+        };
+        DisputeEvidenceResponse: {
+            customerName: string;
+            customerEmail: string;
+            customerPhone?: string;
+            serviceDetails: string;
+            deliveryAddress?: string;
+            /** @example 2026-11-28 */
+            deliveryDate?: string;
+        };
+        VendorDisputeResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            orderId: string;
+            /** Format: uuid */
+            vendorId: string;
+            /** @enum {string} */
+            status: "open" | "won" | "lost";
+            currency: string;
+            /**
+             * @description What the buyer’s bank claimed
+             * @example 1250000
+             */
+            claimedAmount: string;
+            /**
+             * @description What was set aside (no more than was left of the order)
+             * @example 1250000
+             */
+            amount: string;
+            /**
+             * @description The part taken from the vendor (0 if the order hadn’t settled)
+             * @example 1250000
+             */
+            vendorPart: string;
+            /**
+             * @description The part of vendorPart their balance couldn’t cover, now owed
+             * @example 1250000
+             */
+            debt: string;
+            /**
+             * @description The bank’s reason, as the provider words it
+             * @example fraud
+             */
+            reason: string | null;
+            /**
+             * Format: date-time
+             * @description Evidence is needed before this
+             */
+            dueAt: string | null;
+            evidence: components["schemas"]["DisputeEvidenceResponse"] | null;
+            /** Format: date-time */
+            evidenceAt: string | null;
+            /**
+             * @description The marketplace’s answer to the bank
+             * @enum {string|null}
+             */
+            response: "accepted" | "contested" | null;
+            /** Format: date-time */
+            respondedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            resolvedAt: string | null;
+        };
+        VendorDisputeListResponse: {
+            data: components["schemas"]["VendorDisputeResponse"][];
+        };
+        DisputeEvidenceDto: {
+            /**
+             * @description The buyer, as they gave their name
+             * @example Chiamaka Obi
+             */
+            customerName: string;
+            /** @example buyer@example.com */
+            customerEmail: string;
+            /** @example 08031234567 */
+            customerPhone?: string;
+            /** @example Two pairs of Ankara trousers, delivered by GIG Logistics (waybill GIG-48213), signed for by the buyer. */
+            serviceDetails: string;
+            /** @example 12 Admiralty Way, Lekki, Lagos */
+            deliveryAddress?: string;
+            /**
+             * @description YYYY-MM-DD
+             * @example 2026-11-28
+             */
+            deliveryDate?: string;
         };
         PayoutScheduleResponse: {
             /** @example NGN */
@@ -1737,6 +2071,11 @@ export interface components {
              * @example 1250000
              */
             pending: string;
+            /**
+             * @description What the vendor owes after a lost chargeback took more than their balance; their next released sales repay it
+             * @example 1250000
+             */
+            owed: string;
             /** @description Ledger account ids by bucket */
             accounts: {
                 [key: string]: string;
@@ -2320,6 +2659,276 @@ export interface components {
              */
             accountName: string;
         };
+        DisputeResponse: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            orderId: string;
+            /** Format: uuid */
+            vendorId: string;
+            /** @enum {string} */
+            status: "open" | "won" | "lost";
+            currency: string;
+            /**
+             * @description What the buyer’s bank claimed
+             * @example 1250000
+             */
+            claimedAmount: string;
+            /**
+             * @description What was set aside (no more than was left of the order)
+             * @example 1250000
+             */
+            amount: string;
+            /**
+             * @description The part taken from the vendor (0 if the order hadn’t settled)
+             * @example 1250000
+             */
+            vendorPart: string;
+            /**
+             * @description The part of vendorPart their balance couldn’t cover, now owed
+             * @example 1250000
+             */
+            debt: string;
+            /**
+             * @description The bank’s reason, as the provider words it
+             * @example fraud
+             */
+            reason: string | null;
+            /**
+             * Format: date-time
+             * @description Evidence is needed before this
+             */
+            dueAt: string | null;
+            evidence: components["schemas"]["DisputeEvidenceResponse"] | null;
+            /** Format: date-time */
+            evidenceAt: string | null;
+            /**
+             * @description The marketplace’s answer to the bank
+             * @enum {string|null}
+             */
+            response: "accepted" | "contested" | null;
+            /** Format: date-time */
+            respondedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            resolvedAt: string | null;
+            /**
+             * @description Where the money was set aside from
+             * @enum {string}
+             */
+            stage: "escrow" | "pending" | "available";
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            commissionPart: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            vatPart: string;
+            providerDisputeId: string;
+            /** @example awaiting-merchant-feedback */
+            providerStatus: string;
+            evidenceBy: string | null;
+            respondedBy: string | null;
+        };
+        DisputeListResponse: {
+            data: components["schemas"]["DisputeResponse"][];
+        };
+        RespondToDisputeDto: {
+            /**
+             * @description accept: the buyer is refunded. contest: send the vendor’s evidence to the bank.
+             * @enum {string}
+             */
+            decision: "accept" | "contest";
+            /** @example Goods delivered and signed for; see the waybill. */
+            message: string;
+        };
+        SettlementBankResponse: {
+            /**
+             * @description deposited: matched to a bank credit. awaiting_statement: no statement covers its days yet. missing: one does, and it isn’t there
+             * @enum {string}
+             */
+            state: "deposited" | "awaiting_statement" | "missing";
+            /** @example 2026-12-02 */
+            postedOn: string | null;
+            narration: string | null;
+        };
+        SettlementListItemResponse: {
+            /** Format: uuid */
+            id: string;
+            /** @example paystack */
+            provider: string;
+            providerSettlementId: string;
+            currency: string;
+            /** @example 2026-12-01 */
+            settledOn: string;
+            /**
+             * @description Paid to the bank
+             * @example 1250000
+             */
+            amount: string;
+            /**
+             * @description Charges in it
+             * @example 1250000
+             */
+            gross: string;
+            /**
+             * @description Paystack’s fees on those charges
+             * @example 1250000
+             */
+            fees: string;
+            /**
+             * @description Refunds and chargebacks taken out of it
+             * @example 1250000
+             */
+            deductions: string;
+            /** @enum {string} */
+            status: "in_transit" | "deposited";
+            /** @description Lines the ledger disagrees with, plus 1 if they don’t add up to the amount. 0: the ledger agrees. */
+            breaks: number;
+            /** Format: date-time */
+            depositedAt: string | null;
+            bank: components["schemas"]["SettlementBankResponse"];
+        };
+        InTransitResponse: {
+            currency: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            amount: string;
+            settlements: number;
+        };
+        BankLineResponse: {
+            /** Format: uuid */
+            id: string;
+            currency: string;
+            /** @example 2026-12-02 */
+            postedOn: string;
+            narration: string;
+            /**
+             * @description Signed: money in is positive
+             * @example 1250000
+             */
+            amount: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            balance: string | null;
+            /**
+             * Format: uuid
+             * @description The settlement it paid
+             */
+            settlementId: string | null;
+        };
+        SettlementListResponse: {
+            data: components["schemas"]["SettlementListItemResponse"][];
+            /** @description Paid out by Paystack, not yet seen at the bank */
+            inTransit: components["schemas"]["InTransitResponse"][];
+            /** @description Recent bank credits no settlement explains */
+            unmatchedCredits: components["schemas"]["BankLineResponse"][];
+        };
+        SettlementLineResponse: {
+            /** @enum {string} */
+            kind: "charge" | "refund" | "chargeback";
+            /** @description Charge reference, or the provider’s refund or dispute id */
+            reference: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            amount: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            fees: string;
+            /**
+             * @description What the ledger says about it
+             * @enum {string}
+             */
+            result: "matched" | "unknown" | "mismatch" | "duplicate";
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        SettlementDetailResponse: {
+            /** Format: uuid */
+            id: string;
+            /** @example paystack */
+            provider: string;
+            providerSettlementId: string;
+            currency: string;
+            /** @example 2026-12-01 */
+            settledOn: string;
+            /**
+             * @description Paid to the bank
+             * @example 1250000
+             */
+            amount: string;
+            /**
+             * @description Charges in it
+             * @example 1250000
+             */
+            gross: string;
+            /**
+             * @description Paystack’s fees on those charges
+             * @example 1250000
+             */
+            fees: string;
+            /**
+             * @description Refunds and chargebacks taken out of it
+             * @example 1250000
+             */
+            deductions: string;
+            /** @enum {string} */
+            status: "in_transit" | "deposited";
+            /** @description Lines the ledger disagrees with, plus 1 if they don’t add up to the amount. 0: the ledger agrees. */
+            breaks: number;
+            /** Format: date-time */
+            depositedAt: string | null;
+            deposit: components["schemas"]["BankLineResponse"] | null;
+            /** @description Breaks first */
+            lines: components["schemas"]["SettlementLineResponse"][];
+        };
+        SyncSettlementsDto: {
+            /**
+             * @description First day, YYYY-MM-DD (default: two weeks ago)
+             * @example 2026-12-01
+             */
+            from?: string;
+            /**
+             * @description Last day, YYYY-MM-DD (default: today, Lagos)
+             * @example 2026-12-15
+             */
+            to?: string;
+        };
+        SettlementSyncResponse: {
+            /** @description Settlements the provider listed */
+            fetched: number;
+            /** @description New ones recorded */
+            recorded: number;
+        };
+        StatementImportResponse: {
+            /** Format: uuid */
+            importId: string;
+            /** @example 2026-12-01 */
+            periodFrom: string;
+            /** @example 2026-12-31 */
+            periodTo: string;
+            /** @description Transactions read */
+            lines: number;
+            /** @description Not seen in an earlier statement */
+            newLines: number;
+            /** @description Money-in lines */
+            credits: number;
+            /** @description Settlements matched to a deposit by this import */
+            matched: number;
+        };
         CreateAdjustmentDto: {
             /** Format: uuid */
             vendorId: string;
@@ -2425,8 +3034,8 @@ export interface components {
              * @description What it is about; null for events we ignore
              * @enum {string|null}
              */
-            subjectKind: "charge" | "transfer" | "refund" | null;
-            /** @description Charge reference, withdrawal id or provider refund id */
+            subjectKind: "charge" | "transfer" | "refund" | "dispute" | null;
+            /** @description Charge reference, withdrawal id, or provider refund or dispute id */
             subjectReference: string | null;
             /** @enum {string} */
             state: "pending" | "processed" | "dead";
@@ -2613,6 +3222,11 @@ export interface components {
              * @example 1250000
              */
             refundedAmount: string;
+            /**
+             * @description Set aside for open chargebacks, or lost to them
+             * @example 1250000
+             */
+            disputedAmount: string;
             commissionBps: number;
             /** @description VAT on the commission in basis points, fixed when the order was placed */
             vatBps: number;
@@ -2850,6 +3464,71 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    MeController_listDisputes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorDisputeListResponse"];
+                };
+            };
+        };
+    };
+    MeController_getDispute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                disputeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorDisputeResponse"];
+                };
+            };
+        };
+    };
+    MeController_submitEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                disputeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisputeEvidenceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VendorDisputeResponse"];
+                };
             };
         };
     };
@@ -3562,6 +4241,192 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolvedAccountResponse"];
+                };
+            };
+        };
+    };
+    OpsController_listDisputes: {
+        parameters: {
+            query?: {
+                status?: "open" | "won" | "lost";
+                vendorId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisputeListResponse"];
+                };
+            };
+        };
+    };
+    OpsController_getDispute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                disputeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisputeResponse"];
+                };
+            };
+        };
+    };
+    OpsController_disputeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                disputeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusHistoryResponse"];
+                };
+            };
+        };
+    };
+    OpsController_respondToDispute: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Unique per logical operation (a UUID). Retrying with the same key never repeats the effect. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                disputeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RespondToDisputeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DisputeResponse"];
+                };
+            };
+        };
+    };
+    OpsController_listSettlements: {
+        parameters: {
+            query?: {
+                /** @description First day, YYYY-MM-DD (default: two weeks ago) */
+                from?: string;
+                /** @description Last day, YYYY-MM-DD (default: today, Lagos) */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementListResponse"];
+                };
+            };
+        };
+    };
+    OpsController_getSettlement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlementId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementDetailResponse"];
+                };
+            };
+        };
+    };
+    OpsController_syncSettlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SyncSettlementsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementSyncResponse"];
+                };
+            };
+        };
+    };
+    OpsController_importBankStatement: {
+        parameters: {
+            query?: {
+                currency?: string;
+                fileName?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/csv": string;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementImportResponse"];
                 };
             };
         };
@@ -4708,6 +5573,81 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DevController_dispute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Minor units; default the whole charge */
+                    amount?: string;
+                    /** @default fraud */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DevController_resolveDispute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                disputeId: string;
+                outcome: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DevController_settle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Settlement day; default today (Lagos)
+                     * @example 2026-12-15
+                     */
+                    on?: string;
+                };
+            };
+        };
         responses: {
             200: {
                 headers: {

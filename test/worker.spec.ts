@@ -23,7 +23,7 @@ describe('worker process', () => {
       // ...and the worker starts them explicitly, once, however often it's asked.
       jobs.start();
       jobs.start();
-      expect(Object.keys(jobs.status()).sort()).toEqual(['approvals', 'auto-payouts', 'outbox', 'payouts', 'push', 'push-receipts', 'reconcile', 'refunds', 'webhooks', 'withdrawals']);
+      expect(Object.keys(jobs.status()).sort()).toEqual(['approvals', 'auto-payouts', 'outbox', 'payouts', 'push', 'push-receipts', 'reconcile', 'refunds', 'settlements', 'webhooks', 'withdrawals']);
       await new Promise((r) => setTimeout(r, 1_500));
       const { webhooks, outbox } = jobs.status();
       expect(webhooks?.lastSucceededAt).not.toBeNull();
