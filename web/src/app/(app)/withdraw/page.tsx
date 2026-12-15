@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { ArrowLeft, Check, Landmark, X } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Check, Landmark, X } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
@@ -36,12 +36,14 @@ export default function WithdrawPage() {
 }
 
 async function Withdraw() {
-  const [{ balances }, { data: withdrawals }, vendor] = await Promise.all([
+  const [{ balances }, { data: withdrawals }, vendor, limits] = await Promise.all([
     me.balances(),
     me.withdrawals(),
     me.profile(),
+    me.limits(),
   ]);
   const withdrawable = balances.length ? balances : [{ currency: 'NGN', available: '0', pending: '0' }];
+  const allowance = Object.fromEntries(limits.currencies.map((l) => [l.currency, l.availableNow]));
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -49,7 +51,24 @@ async function Withdraw() {
         <div className="mb-5">
           <PayoutAccountCard account={vendor.payoutAccount} />
         </div>
-        <WithdrawForm balances={withdrawable} />
+        {limits.kycTier === 0 ? (
+          <div className="space-y-3 rounded-2xl bg-brand-50 p-4 ring-1 ring-brand-200">
+            <BadgeCheck className="size-5 text-brand-800" aria-hidden />
+            <p className="text-sm font-bold">Verify your identity to withdraw</p>
+            <p className="text-xs text-muted">
+              Your sales are safe in your balance. Before money leaves for a bank, we check that you are who you say, with your BVN. It takes a
+              minute.
+            </p>
+            <Link
+              href="/verification"
+              className="inline-flex rounded-full bg-brand-800 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-brand-900"
+            >
+              Verify now
+            </Link>
+          </div>
+        ) : (
+          <WithdrawForm balances={withdrawable} allowance={allowance} />
+        )}
       </Card>
 
       <Card className="p-5">

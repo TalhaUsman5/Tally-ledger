@@ -54,8 +54,9 @@ export class SandboxService {
     const first = (owner.givenName ?? owner.name?.split(/\s+/)[0] ?? '').trim().slice(0, 24);
     const name = first ? `${first}’s Store` : 'Your Store';
     const vendor = await sql.one<{ id: string }>(
-      `INSERT INTO vendors (tenant_id, name, sandbox, created_at)
-       VALUES ($1, $2, true, now() - interval '65 days') RETURNING id`,
+      // Level 1, so the sample history's withdrawals (and the visitor's own) are allowed.
+      `INSERT INTO vendors (tenant_id, name, sandbox, created_at, kyc_tier)
+       VALUES ($1, $2, true, now() - interval '65 days', 1) RETURNING id`,
       [tenant.id, name],
     );
     // A made-up account at a real bank code, named after the store.

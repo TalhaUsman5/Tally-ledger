@@ -137,6 +137,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My verification level, withdrawal limits, and what’s left of them */
+        get: operations["MeController_limits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/kyc/bvn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify my identity with my BVN (level 1)
+         * @description The BVN’s owner must be the holder of my checked payout bank account. Only the last four digits are kept. Three tries a day. 422 bvn_not_found, bvn_name_mismatch, checked_bank_account_required; 503 identity_checks_unavailable where no provider is set up.
+         */
+        post: operations["MeController_verifyBvn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -446,6 +483,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/kyc/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The limits in force: this marketplace’s own where set, the defaults otherwise */
+        get: operations["KycLimitsController_list"];
+        /** Set this marketplace’s limits for one level and currency (per withdrawal ≤ 24 hours ≤ 30 days). Audited. */
+        put: operations["KycLimitsController_set"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/banks": {
         parameters: {
             query?: never;
@@ -491,6 +546,23 @@ export interface paths {
         put?: never;
         /** Ask for a manual change to a vendor's balance. Moves nothing until another staff member approves it. */
         post: operations["OpsController_requestAdjustment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/ops/kyc-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask to change a vendor's verification level. Nothing changes until another staff member approves it. */
+        post: operations["OpsController_requestKycChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -692,6 +764,43 @@ export interface paths {
         /** Withdrawals whose outcome is unknown or that have been in flight for over an hour */
         get: operations["OpsController_attention"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/vendors/{vendorId}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A vendor's verification level, withdrawal limits, and what's left of them */
+        get: operations["VendorsController_limits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/vendors/{vendorId}/kyc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a vendor's verification level (the marketplace's own checks)
+         * @description 0 can’t withdraw; 1 identity verified; 2 business verified. Audited, and the vendor is told.
+         */
+        put: operations["VendorsController_setKyc"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1291,6 +1400,72 @@ export interface components {
              */
             vendorId?: string;
         };
+        KycCheckSummaryResponse: {
+            /** @enum {string} */
+            outcome: "verified" | "name_mismatch" | "not_found";
+            /** Format: date-time */
+            at: string;
+        };
+        CurrencyLimitResponse: {
+            /** @example NGN */
+            currency: string;
+            /**
+             * @description Most in one withdrawal; null: none set, so none allowed
+             * @example 1250000
+             */
+            perWithdrawal: string | null;
+            /**
+             * @description Most in any 24 hours
+             * @example 1250000
+             */
+            daily: string | null;
+            /**
+             * @description Most in any 30 days
+             * @example 1250000
+             */
+            monthly: string | null;
+            /**
+             * @description Withdrawn in the last 24 hours (failed and reversed ones don’t count)
+             * @example 1250000
+             */
+            usedToday: string;
+            /**
+             * @description Withdrawn in the last 30 days
+             * @example 1250000
+             */
+            usedThisMonth: string;
+            /**
+             * @description The most one withdrawal could be right now
+             * @example 1250000
+             */
+            availableNow: string;
+        };
+        LimitsResponse: {
+            /**
+             * @description 0 not verified (no withdrawals), 1 identity verified, 2 business verified
+             * @enum {number}
+             */
+            kycTier: 0 | 1 | 2;
+            /** @example Identity verified */
+            tierName: string;
+            /** @description Whether a BVN check can be run here (no provider in live mode yet) */
+            identityChecksAvailable: boolean;
+            lastCheck: components["schemas"]["KycCheckSummaryResponse"] | null;
+            currencies: components["schemas"]["CurrencyLimitResponse"][];
+        };
+        VerifyBvnDto: {
+            /**
+             * @description 11 digits. Only the last four are kept.
+             * @example 22212345678
+             */
+            bvn: string;
+        };
+        KycTierResponse: {
+            /** @enum {number} */
+            kycTier: 0 | 1 | 2;
+            /** @example Identity verified */
+            tierName: string;
+        };
         PayoutAccountResponse: {
             /** Format: uuid */
             id: string;
@@ -1332,6 +1507,11 @@ export interface components {
             /** @description The active payout account’s recipient code */
             paystackRecipientCode: string | null;
             payoutAccount: components["schemas"]["PayoutAccountResponse"] | null;
+            /**
+             * @description Verification level: 0 can’t withdraw, 1 identity verified, 2 business verified
+             * @enum {number}
+             */
+            kycTier: 0 | 1 | 2;
             /** Format: date-time */
             createdAt: string;
             payoutHoldSeconds: number;
@@ -1709,6 +1889,56 @@ export interface components {
             /** @enum {string} */
             method: "totp" | "recovery_code";
         };
+        TenantLimitResponse: {
+            /** @enum {number} */
+            tier: 1 | 2;
+            /** @example NGN */
+            currency: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            perWithdrawal: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            daily: string;
+            /**
+             * @description Integer amount in minor units
+             * @example 1250000
+             */
+            monthly: string;
+            /** @description This marketplace’s own value (false: the default) */
+            custom: boolean;
+        };
+        TenantLimitsResponse: {
+            data: components["schemas"]["TenantLimitResponse"][];
+        };
+        SetKycLimitDto: {
+            /** @enum {number} */
+            tier: 1 | 2;
+            /**
+             * @example NGN
+             * @enum {string}
+             */
+            currency: "NGN" | "GHS" | "KES" | "ZAR" | "USD";
+            /**
+             * @description Most in one withdrawal (minor units)
+             * @example 1050000
+             */
+            perWithdrawal: string;
+            /**
+             * @description Most in any 24 hours
+             * @example 1050000
+             */
+            daily: string;
+            /**
+             * @description Most in any 30 days
+             * @example 1050000
+             */
+            monthly: string;
+        };
         BankResponse: {
             /** @example 058 */
             code: string;
@@ -1776,12 +2006,23 @@ export interface components {
             /** @enum {string} */
             direction: "credit" | "debit";
         };
+        KycChangeResponse: {
+            /** Format: uuid */
+            vendorId: string;
+            /** @enum {number} */
+            tier: 0 | 1 | 2;
+        };
         ApprovalResponse: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "vendor_adjustment";
-            adjustment: components["schemas"]["AdjustmentResponse"];
+            kind: "vendor_adjustment" | "kyc_tier_change";
+            /** Format: uuid */
+            vendorId: string;
+            /** @description For kind vendor_adjustment */
+            adjustment: components["schemas"]["AdjustmentResponse"] | null;
+            /** @description For kind kyc_tier_change */
+            kycChange: components["schemas"]["KycChangeResponse"] | null;
             memo: string;
             /** @enum {string} */
             status: "pending" | "approved" | "rejected" | "expired";
@@ -1801,6 +2042,17 @@ export interface components {
              * @description The posted adjustment, once approved
              */
             journalId: string | null;
+        };
+        RequestKycChangeDto: {
+            /** Format: uuid */
+            vendorId: string;
+            /** @enum {number} */
+            tier: 0 | 1 | 2;
+            /**
+             * @description Why: kept with the request and the audit trail
+             * @example CAC certificate RC1234567 checked against the registry
+             */
+            memo: string;
         };
         ApprovalListResponse: {
             data: components["schemas"]["ApprovalResponse"][];
@@ -1914,6 +2166,15 @@ export interface components {
             /** @description Open reconciliation exceptions */
             openExceptions: unknown[];
         };
+        SetKycTierDto: {
+            /** @enum {number} */
+            tier: 0 | 1 | 2;
+            /**
+             * @description Why: kept in the audit trail
+             * @example CAC certificate RC1234567 checked
+             */
+            reason: string;
+        };
         CreateVendorDto: {
             /** @example Ada Foods */
             name: string;
@@ -1922,6 +2183,11 @@ export interface components {
              * @example RCP_1a2b3c4d5e
              */
             paystackRecipientCode?: string;
+            /**
+             * @description For a marketplace that verifies sellers itself: how far it has (1 identity, 2 business). Defaults to 0, which can’t withdraw.
+             * @enum {number}
+             */
+            kycTier?: 0 | 1 | 2;
         };
         CreateOrderDto: {
             /** Format: uuid */
@@ -2192,6 +2458,48 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    MeController_limits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LimitsResponse"];
+                };
+            };
+        };
+    };
+    MeController_verifyBvn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyBvnDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycTierResponse"];
+                };
             };
         };
     };
@@ -2674,6 +2982,48 @@ export interface operations {
             };
         };
     };
+    KycLimitsController_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLimitsResponse"];
+                };
+            };
+        };
+    };
+    KycLimitsController_set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetKycLimitDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantLimitsResponse"];
+                };
+            };
+        };
+    };
     BanksController_list: {
         parameters: {
             query?: never;
@@ -2729,6 +3079,32 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateAdjustmentDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalResponse"];
+                };
+            };
+        };
+    };
+    OpsController_requestKycChange: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Unique per logical operation (a UUID). Retrying with the same key never repeats the effect. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestKycChangeDto"];
             };
         };
         responses: {
@@ -2990,6 +3366,52 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    VendorsController_limits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LimitsResponse"];
+                };
+            };
+        };
+    };
+    VendorsController_setKyc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vendorId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetKycTierDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycTierResponse"];
+                };
             };
         };
     };

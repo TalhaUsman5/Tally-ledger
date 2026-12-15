@@ -7,6 +7,7 @@ import { BanksController } from './api/banks.controller.js';
 import { DevController } from './api/dev.controller.js';
 import { MeController, OpsController } from './api/me.controller.js';
 import { SecurityController } from './api/security.controller.js';
+import { KycLimitsController } from './api/kyc.controller.js';
 import { LedgerController } from './api/ledger.controller.js';
 import { OrdersController, VendorsController } from './api/marketplace.controller.js';
 import { AllExceptionsFilter } from './common/errors.js';
@@ -69,6 +70,7 @@ class HealthController {
     UsersController,
     MeController,
     SecurityController,
+    KycLimitsController,
     BanksController,
     OpsController,
     VendorsController,

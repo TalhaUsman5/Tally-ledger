@@ -72,6 +72,10 @@ export function toErrorResponse(err: unknown): { status: number; body: ErrorBody
     // A journal dated inside a closed period, or an attempt to reopen one (migrations/008).
     return { status: 409, body: { error: { code: 'period_closed', message: err.message } } };
   }
+  if (err instanceof DatabaseError && err.code === '23514' && (err.constraint === 'kyc_required' || err.constraint === 'withdrawal_limit_exceeded')) {
+    // migrations/012: the database's own check of verification level and limits.
+    return { status: 422, body: { error: { code: err.constraint, message: err.message } } };
+  }
   if (err instanceof DatabaseError && err.code === '23514' && err.constraint?.startsWith('payout_account_')) {
     // migrations/010: a withdrawal during a bank-change hold or to a replaced
     // account, or an edit to a payout account (they're replaced, never edited).

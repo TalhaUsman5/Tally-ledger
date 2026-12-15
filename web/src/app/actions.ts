@@ -70,6 +70,18 @@ function friendly(err: ApiError): string {
       return 'An authenticator app is already set up.';
     case 'no_pending_authenticator':
       return 'Set-up took too long and expired. Start again.';
+    case 'kyc_required':
+      return 'Verify your identity before withdrawing.';
+    case 'withdrawal_limit_exceeded':
+      return `${err.message} See your limits under Verification.`;
+    case 'checked_bank_account_required':
+      return 'Add a payout bank account checked with your bank first: your BVN is matched against its name.';
+    case 'bvn_not_found':
+      return 'No one is registered with that BVN. Check the number.';
+    case 'bvn_name_mismatch':
+      return 'The name on this BVN doesn’t match the name on your payout bank account.';
+    case 'identity_checks_unavailable':
+      return 'Identity checks aren’t available yet. Ask your marketplace to verify you.';
     default:
       // Unexpected failures carry the request id, so a report leads straight to the logs.
       return err.status >= 500 && err.requestId ? `${err.message} (ref ${err.requestId})` : err.message;
@@ -192,6 +204,20 @@ export async function savePayoutAccount(_: ActionState, formData: FormData): Pro
         ? `Saved. For your safety, withdrawals to the new account start ${new Date(payoutAccount.usableFrom).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' })}.`
         : 'Saved. Withdrawals will go to this account.',
     };
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+// ---- Verification ------------------------------------------------------------------
+
+export async function verifyBvn(_: ActionState, formData: FormData): Promise<ActionState> {
+  const bvn = String(formData.get('bvn') ?? '').replace(/\s+/g, '');
+  if (!/^\d{11}$/.test(bvn)) return { status: 'error', message: 'A BVN is 11 digits.' };
+  try {
+    const res = await asVendor.post<{ kycTier: number; tierName: string }>('/v1/me/kyc/bvn', { bvn });
+    refresh();
+    return { status: 'ok', message: `Done: ${res.tierName.toLowerCase()} (level ${res.kycTier}). You can withdraw now.` };
   } catch (err) {
     return fail(err);
   }

@@ -56,7 +56,7 @@ describe('one-time codes (RFC 4226 / 6238)', () => {
 
 /** A vendor login with ₦0 and a bank account the fake bank knows. */
 async function vendor(c: Client) {
-  const v = await c.post('/v1/vendors', { name: 'Kemi Prints' }, null).expect(201);
+  const v = await c.post('/v1/vendors', { name: 'Kemi Prints', kycTier: 1 }, null).expect(201);
   t.fake.registerAccount('057', '2034567891', 'KEMI ADEYEMI');
   return { vendorId: v.body.id as string, me: await c.user(v.body.id) };
 }
@@ -181,8 +181,7 @@ describe('setting up an authenticator app', () => {
     await me.post('/v1/security/step-up', { purpose: 'payout_account', code: recoveryCodes[0] }, null).expect(422);
     expect((await me.get('/v1/security').expect(200)).body.recoveryCodesLeft).toBe(9);
 
-    await t.jobs.runAllOnce();
-    const feed = (await me.get('/v1/me/notifications').expect(200)).body.data.map((n: { title: string }) => n.title);
+    const feed = (await me.notifications(['Authenticator app set up', 'Recovery code used'])).map((n) => n.title);
     expect(feed).toEqual(expect.arrayContaining(['Authenticator app set up', 'Recovery code used']));
 
     // New recovery codes need a code, and void the old ones.
@@ -198,8 +197,7 @@ describe('setting up an authenticator app', () => {
     const after = await me.post('/v1/security/step-up', { purpose: 'payout_account', code: replaced.body.recoveryCodes[0] }, null).expect(403);
     expect(after.body.error.code).toBe('step_up_enrolment_required');
 
-    await t.jobs.runAllOnce();
-    const titles = (await me.get('/v1/me/notifications').expect(200)).body.data.map((n: { title: string }) => n.title);
+    const titles = (await me.notifications(['Authenticator app removed'])).map((n) => n.title);
     expect(titles).toContain('Authenticator app removed');
     const ops = await c.user(null, 'ops');
     const actions = (await ops.get('/v1/ops/audit').expect(200)).body.data.map((e: { action: string }) => e.action);

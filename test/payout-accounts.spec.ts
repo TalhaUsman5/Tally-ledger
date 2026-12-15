@@ -15,7 +15,7 @@ afterAll(async () => {
 
 /** A vendor with no payout account yet, ₦5,000 available, and a vendor login. */
 async function vendorWithFunds(c: Client) {
-  const vendor = await c.post('/v1/vendors', { name: 'Adaeze Fabrics' }, null).expect(201);
+  const vendor = await c.post('/v1/vendors', { name: 'Adaeze Fabrics', kycTier: 1 }, null).expect(201);
   const vendorId: string = vendor.body.id;
   const order = await c.paidOrder(vendorId, '500000');
   await c.post(`/v1/orders/${order.id}/fulfil`).expect(200);
@@ -97,10 +97,9 @@ describe('bank account checks', () => {
     const same = await me.setPayoutAccount({ bankCode: '044', accountNumber: '0698765432', accountName: 'ADAEZE OKAFOR' });
     expect(same.body).toMatchObject({ changed: false, payoutAccount: { id: changed.body.payoutAccount.id, usableFrom: changed.body.payoutAccount.usableFrom } });
 
-    await t.jobs.runAllOnce();
-    const feed = (await me.get('/v1/me/notifications').expect(200)).body.data;
+    const feed = await me.notifications(['Payout bank account changed']);
     expect(feed).toContainEqual(expect.objectContaining({ title: 'Payout bank account changed' }));
-    expect(feed.find((n: { title: string }) => n.title === 'Payout bank account changed').body).toMatch(/Access Bank ••••5432 \(ADAEZE OKAFOR\)/);
+    expect(feed.find((n) => n.title === 'Payout bank account changed')?.body).toMatch(/Access Bank ••••5432 \(ADAEZE OKAFOR\)/);
 
     const audit = (await ops.get('/v1/ops/audit').expect(200)).body.data.map((e: { action: string }) => e.action);
     expect(audit).toEqual(expect.arrayContaining(['payout_account.added', 'payout_account.changed']));

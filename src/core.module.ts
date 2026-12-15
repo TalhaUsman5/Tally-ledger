@@ -5,6 +5,7 @@ import { AccountsService } from './ledger/accounts.service.js';
 import { LedgerService } from './ledger/ledger.service.js';
 import { PaystackProvider } from './payments/paystack.js';
 import { FakePaystack } from './payments/paystack.fake.js';
+import { FakeIdentity, IDENTITY_PROVIDER } from './payments/identity.js';
 import { PAYMENT_PROVIDER } from './payments/provider.js';
 
 @Global()
@@ -20,10 +21,16 @@ import { PAYMENT_PROVIDER } from './payments/provider.js';
           ? new FakePaystack(c.paystackSecretKey)
           : new PaystackProvider(c.paystackSecretKey, c.paystackBaseUrl, c.paystackTimeoutMs),
     },
+    {
+      // Fake identity checks only alongside fake payments (the demo); live mode has none.
+      provide: IDENTITY_PROVIDER,
+      inject: [CONFIG],
+      useFactory: (c: AppConfig) => (c.paystackMode === 'fake' ? new FakeIdentity() : null),
+    },
     AccountsService,
     LedgerService,
   ],
-  exports: [CONFIG, Database, PAYMENT_PROVIDER, AccountsService, LedgerService],
+  exports: [CONFIG, Database, PAYMENT_PROVIDER, IDENTITY_PROVIDER, AccountsService, LedgerService],
 })
 export class CoreModule implements OnApplicationShutdown {
   constructor(@Inject(Database) private readonly db: Database) {}

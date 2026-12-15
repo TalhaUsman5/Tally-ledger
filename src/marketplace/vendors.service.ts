@@ -12,9 +12,17 @@ export class VendorsService {
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
-  async create(tenantId: string, input: { name: string; paystackRecipientCode?: string }): Promise<VendorRow> {
+  /**
+   * `kycTier`: a marketplace that verifies its sellers itself can say how far
+   * (it answers for that; it's audited). Otherwise a vendor starts at level 0.
+   */
+  async create(tenantId: string, input: { name: string; paystackRecipientCode?: string; kycTier?: 0 | 1 | 2 }): Promise<VendorRow> {
     return this.db.tx(async (sql) => {
-      const vendor = await sql.one<VendorRow>(`INSERT INTO vendors (tenant_id, name) VALUES ($1, $2) RETURNING *`, [tenantId, input.name]);
+      const vendor = await sql.one<VendorRow>(`INSERT INTO vendors (tenant_id, name, kyc_tier) VALUES ($1, $2, $3) RETURNING *`, [
+        tenantId,
+        input.name,
+        input.kycTier ?? 0,
+      ]);
       if (input.paystackRecipientCode) {
         // A recipient the marketplace created at Paystack itself: trusted as given
         // (source 'legacy'). Vendors can replace it with a verified bank account.
@@ -30,7 +38,7 @@ export class VendorsService {
         actor: 'service',
         action: 'vendor.created',
         target: { type: 'vendor', id: vendor.id },
-        details: { name: input.name, recipient: input.paystackRecipientCode ?? null },
+        details: { name: input.name, recipient: input.paystackRecipientCode ?? null, kycTier: input.kycTier ?? 0 },
       });
       return vendor;
     }, { tenantId });

@@ -9,6 +9,7 @@ import { type Alerts, ALERTS } from '../src/common/alerts.js';
 import { type AppConfig, CONFIG, loadConfig } from '../src/config.js';
 import { Database } from '../src/db/database.js';
 import { JobsService } from '../src/jobs/jobs.service.js';
+import { FakeIdentity, IDENTITY_PROVIDER } from '../src/payments/identity.js';
 import { FakePaystack } from '../src/payments/paystack.fake.js';
 import { PAYMENT_PROVIDER } from '../src/payments/provider.js';
 import { FakePushClient, PUSH_CLIENT } from '../src/notifications/push.client.js';
@@ -18,6 +19,7 @@ export interface TestApp {
   app: INestApplication;
   db: Database;
   fake: FakePaystack;
+  identity: FakeIdentity;
   push: FakePushClient;
   jobs: JobsService;
   close(): Promise<void>;
@@ -38,7 +40,15 @@ export async function createTestApp(opts: { google?: GoogleOidc; config?: Partia
   const app = moduleRef.createNestApplication({ rawBody: true, logger: ['error'] });
   configureApp(app);
   await app.init();
-  return { app, db: app.get(Database), fake, push: app.get(PUSH_CLIENT), jobs: app.get(JobsService), close: () => app.close() };
+  return {
+    app,
+    db: app.get(Database),
+    fake,
+    identity: app.get(IDENTITY_PROVIDER),
+    push: app.get(PUSH_CLIENT),
+    jobs: app.get(JobsService),
+    close: () => app.close(),
+  };
 }
 
 /** A tiny API client bound to one tenant. */
@@ -71,7 +81,8 @@ export class Client {
   }
 
   async vendor(name = 'Ada Foods'): Promise<string> {
-    const res = await this.post('/v1/vendors', { name, paystackRecipientCode: 'RCP_test123' }, null).expect(201);
+    // Level 1: most tests are about money, not verification (test/kyc.spec.ts is).
+    const res = await this.post('/v1/vendors', { name, paystackRecipientCode: 'RCP_test123', kycTier: 1 }, null).expect(201);
     return res.body.id;
   }
 
@@ -144,6 +155,23 @@ export class UserClient {
 
   delete(path: string, headers: Record<string, string> = {}) {
     return request(this.t.app.getHttpServer()).delete(path).set('Authorization', `Bearer ${this.tokens.accessToken}`).set(headers);
+  }
+
+  /**
+   * The notification feed, once it holds every title in `waitFor`. Each test file
+   * runs its own app against one database, so another file's job run can claim this
+   * test's outbox row first (SKIP LOCKED) and write the notification a moment later:
+   * run the jobs and look again, for up to 5 seconds.
+   */
+  async notifications(waitFor: string[] = []): Promise<Array<{ title: string; body: string; [k: string]: unknown }>> {
+    for (let attempt = 0; ; attempt++) {
+      await this.t.jobs.runAllOnce();
+      const data = (await this.get('/v1/me/notifications').expect(200)).body.data as Array<{ title: string; body: string }>;
+      // Titles or kinds (order_settled, withdrawal_failed, ...).
+      const titles = new Set(data.flatMap((n) => [n.title, (n as { kind?: string }).kind ?? '']));
+      if (waitFor.every((w) => titles.has(w)) || attempt >= 50) return data;
+      await new Promise((r) => setTimeout(r, 100));
+    }
   }
 
   /** Sets up an authenticator app, as a person would with their phone. */

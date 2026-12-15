@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
-import { Bell, ChevronRight, Download, Fingerprint, Landmark, LogOut, Percent, ReceiptText, Timer } from 'lucide-react-native';
+import { BadgeCheck, Bell, ChevronRight, Download, Fingerprint, Landmark, LogOut, Percent, ReceiptText, Timer } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, Switch, View } from 'react-native';
@@ -46,6 +46,7 @@ export default function Profile() {
   const rows = p
     ? [
         { icon: Landmark, label: 'Payout account', value: payoutAccountLabel(p.payoutAccount) },
+        { icon: BadgeCheck, label: 'Verification', value: `Level ${p.kycTier}` },
         { icon: Percent, label: 'Marketplace commission', value: `${p.commissionBps / 100}%` },
         { icon: Timer, label: 'Refund window', value: `${Math.round(p.payoutHoldSeconds / 86400)} days` },
       ]

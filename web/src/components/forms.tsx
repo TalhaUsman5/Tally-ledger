@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { ArrowDownUp, CircleCheck, FastForward, KeyRound, LoaderCircle, Sparkles, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 import { useActionState, useEffect, useState } from 'react';
-import { convert, fastForward, lookupBankAccount, requestQuote, savePayoutAccount, simulateSale, withdraw, type ActionState } from '@/app/actions';
+import { convert, fastForward, lookupBankAccount, requestQuote, savePayoutAccount, simulateSale, verifyBvn, withdraw, type ActionState } from '@/app/actions';
 import type { Balance, Bank } from '@/lib/api';
 import { compareMinor, formatMoney, parseMajorInput, toDecimalString } from '@/lib/money';
 import { useIdempotentAction } from './use-idempotent-action';
@@ -64,12 +64,16 @@ export function Submit({ pending, children, disabled }: { pending: boolean; chil
 
 // ---- Withdraw -------------------------------------------------------------------
 
-export function WithdrawForm({ balances }: { balances: Balance[] }) {
+export function WithdrawForm({ balances, allowance }: { balances: Balance[]; /** Per currency: the most one withdrawal can be now (limits). */ allowance: Record<string, string> }) {
   const [currency, setCurrency] = useState(balances[0]?.currency ?? 'NGN');
   const [amount, setAmount] = useState('');
   const [state, dispatch, pending] = useIdempotentAction(withdraw);
   const balance = balances.find((b) => b.currency === currency);
-  const available = balance?.available ?? '0';
+  const inWallet = balance?.available ?? '0';
+  const allowed = allowance[currency] ?? '0';
+  // What can actually go out now: the balance, capped by the verification limits.
+  const available = compareMinor(allowed, inWallet) < 0 ? allowed : inWallet;
+  const limited = compareMinor(allowed, inWallet) < 0;
   const minor = parseMajorInput(amount, currency);
   const tooMuch = minor !== null && compareMinor(minor, available) > 0;
 
@@ -127,7 +131,18 @@ export function WithdrawForm({ balances }: { balances: Balance[] }) {
           />
         </div>
         <p id="amount-help" className={clsx('mt-1.5 text-xs', tooMuch ? 'text-critical-ink' : 'text-subtle')}>
-          {tooMuch ? 'More than your available balance. ' : ''}Available: {formatMoney(available, currency)}
+          {tooMuch ? (limited ? 'Over your withdrawal limit. ' : 'More than your available balance. ') : ''}
+          {limited ? (
+            <>
+              You can withdraw up to {formatMoney(available, currency)} now (your{' '}
+              <Link href="/verification" className="font-semibold underline">
+                limits
+              </Link>
+              ). Balance: {formatMoney(inWallet, currency)}
+            </>
+          ) : (
+            <>Available: {formatMoney(available, currency)}</>
+          )}
         </p>
       </div>
 
@@ -153,6 +168,34 @@ export function WithdrawForm({ balances }: { balances: Balance[] }) {
         Withdraw {minor && !tooMuch ? formatMoney(minor, currency) : ''}
       </Submit>
       <p className="text-center text-[11px] text-subtle">Sent to your bank account through Paystack. Usually arrives within minutes.</p>
+    </form>
+  );
+}
+
+// ---- Verification ---------------------------------------------------------------------
+
+export function BvnForm() {
+  const [state, action, pending] = useActionState(verifyBvn, { status: 'idle' });
+  return (
+    <form action={action} className="space-y-3">
+      <div>
+        <label htmlFor="bvn" className="text-xs font-semibold text-muted">
+          Bank Verification Number (BVN)
+        </label>
+        <input
+          id="bvn"
+          name="bvn"
+          required
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={11}
+          placeholder="11 digits"
+          className="tabular mt-1.5 w-full rounded-2xl bg-canvas px-4 py-3.5 text-lg font-bold tracking-wider ring-1 ring-line outline-none placeholder:text-sm placeholder:font-semibold placeholder:tracking-normal placeholder:text-subtle/70 focus:ring-2 focus:ring-brand-600"
+        />
+        <p className="mt-1.5 text-xs text-subtle">Dial *565*0# on the phone number registered with your bank to see it. We keep only the last four digits.</p>
+      </div>
+      <Feedback state={state} />
+      <Submit pending={pending}>Verify my identity</Submit>
     </form>
   );
 }

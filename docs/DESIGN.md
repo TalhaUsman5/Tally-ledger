@@ -541,3 +541,49 @@ change where money goes ask for a second, fresh proof.
 - **Not done: passkeys.** WebAuthn would be stronger (phishing-resistant) and is the natural next
   factor; it needs the site's domain as the relying party, plus associated domains for the app.
 
+## 26. Verification levels and withdrawal limits
+
+[`migrations/012_kyc_tiers.sql`](../migrations/012_kyc_tiers.sql),
+[`src/marketplace/kyc.service.ts`](../src/marketplace/kyc.service.ts),
+[`src/payments/identity.ts`](../src/payments/identity.ts).
+
+How much money can leave depends on how well the marketplace knows who's taking it.
+
+| Level | Means | Withdrawals (default, naira) |
+|---|---|---|
+| 0 | Signed up | None. Sales still land in the balance. |
+| 1 | Identity verified: BVN matches the checked payout account's name | ₦500,000 each, ₦1m in any 24 hours, ₦5m in any 30 days |
+| 2 | Business verified: CAC registration checked by staff | Twenty times level 1 |
+
+Every currency has limits; a marketplace can set its own per level and currency
+(`PUT /v1/kyc/limits`), never with level 2 below level 1.
+
+- **One definition, checked twice.** `withdrawal_allowance()` in SQL returns a vendor's level, its
+  limits and what they've taken in the last 24 hours and 30 days. The service reads it to refuse
+  with a useful message (`422 withdrawal_limit_exceeded`, with which limit and what's left); a
+  `BEFORE INSERT` trigger on `withdrawals` reads it again and refuses anything over, so a code
+  path that forgets to ask still can't go over (the same pattern as the bank-change hold, §24).
+- **Races.** Two withdrawals that each fit but together don't: both lock the vendor row
+  (`FOR NO KEY UPDATE`, so new orders aren't blocked) before reading what's used, so the second
+  sees the first. Locked before the payout account, in the same order a bank change takes them.
+  The windows have no upper bound on `created_at`: a withdrawal whose transaction began later but
+  committed first still counts. A test fires two at once against a limit that fits one.
+- **Rolling windows, not calendar days.** "₦1m a day" as a calendar day lets someone take ₦2m
+  across midnight. Failed and reversed withdrawals gave the money back, so they don't count.
+- **Level 1 is self-serve.** The vendor enters a BVN; the identity provider says whose it is;
+  the first and last names must appear in the bank's name for the vendor's *checked* payout
+  account (order and middle names don't matter). So the BVN check rides on the bank check: a
+  stolen BVN only helps with a bank account in the same name. Three tries a day (each is a paid
+  lookup that reveals whose BVN a number is). Only the last four digits are stored, with the
+  outcome, the name each side gave and the provider's reference.
+- **Level 2, and any downgrade, take two people.** Staff ask (`POST /v1/ops/kyc-changes`) and
+  another staff member approves, through the same maker-checker as balance adjustments (§21).
+  The marketplace's backend can set a level outright (`PUT /v1/vendors/:id/kyc`) or create a
+  vendor at a level, for marketplaces that run their own checks; it answers for that, and it's
+  audited. Every change notifies the vendor.
+- **Existing vendors started at level 1**, so nothing that worked stopped working; new vendors
+  start at 0.
+- **No real identity provider yet.** BVN lookups go through a verification company (Smile ID,
+  Dojah, Prembly) under a data-processing agreement. The demo uses a fake one; live mode has
+  none, and identity checks answer `503 identity_checks_unavailable` rather than pretend.
+

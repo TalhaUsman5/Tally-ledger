@@ -181,7 +181,7 @@ describe('notifications', () => {
 
     const order = await c.paidOrder(vendorId, '2880000');
     await c.post(`/v1/orders/${order.id}/fulfil`).expect(200);
-    await t.jobs.runAllOnce();
+    await me.notifications(['order_settled']);
 
     const feed = await me.get('/v1/me/notifications').expect(200);
     expect(feed.body.unread).toBe(1);
@@ -210,7 +210,7 @@ describe('notifications', () => {
     const w = await me.post('/v1/me/withdrawals', { currency: 'NGN', amount: '50000' }).expect(201);
     await t.jobs.runAllOnce();
     await c.dev(`/paystack/transfers/${w.body.id}/failed`).expect(200);
-    await t.jobs.runAllOnce();
+    await me.notifications(['withdrawal_failed']);
 
     const feed = await me.get('/v1/me/notifications').expect(200);
     const kinds = feed.body.data.map((n: { kind: string }) => n.kind);

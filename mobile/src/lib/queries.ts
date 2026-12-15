@@ -6,6 +6,7 @@ import {
   type AppNotification,
   type Balance,
   type EarningsMonth,
+  type Limits,
   type Page,
   type PayoutHold,
   type Profile,
@@ -29,17 +30,21 @@ export const keys = {
   earnings: (ccy: string) => ['earnings', ccy] as const,
   payouts: ['payouts'] as const,
   withdrawals: ['withdrawals'] as const,
+  limits: ['limits'] as const,
   notifications: ['notifications'] as const,
 };
 
 /** After money moves, everything that shows money is stale. */
 export function invalidateMoney() {
   return Promise.all(
-    [keys.balances, ['activity'], ['earnings'], keys.payouts, keys.withdrawals, keys.notifications].map((queryKey) =>
+    [keys.balances, ['activity'], ['earnings'], keys.payouts, keys.withdrawals, keys.limits, keys.notifications].map((queryKey) =>
       queryClient.invalidateQueries({ queryKey }),
     ),
   );
 }
+
+/** Verification level and withdrawal limits (what's left of them). */
+export const useLimits = () => useQuery({ queryKey: keys.limits, queryFn: () => api.get<Limits>('/v1/me/limits') });
 
 export const useProfile = () => useQuery({ queryKey: keys.me, queryFn: () => api.get<Profile>('/v1/me') });
 export const useBalances = () =>

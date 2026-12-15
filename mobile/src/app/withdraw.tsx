@@ -7,7 +7,7 @@ import { api, ApiError, payoutAccountLabel, type Withdrawal } from '@/lib/api';
 import { biometricsAvailable, confirmWithBiometrics } from '@/lib/biometrics';
 import { useIdempotencyKey } from '@/lib/idempotency';
 import { formatMoney, parseMajorInput, toInputString } from '@/lib/money';
-import { invalidateMoney, primaryCurrency, useBalances, useProfile, useWithdrawals } from '@/lib/queries';
+import { invalidateMoney, primaryCurrency, useBalances, useLimits, useProfile, useWithdrawals } from '@/lib/queries';
 import { colors, font, radius, space } from '@/lib/theme';
 import { bareInput, Button, Card, Chip, Header, IconBadge, Notice, Screen, Skeleton, Text, fieldFrame, useFieldFocus } from '@/ui';
 
@@ -16,6 +16,7 @@ type Step = 'amount' | 'review' | 'done';
 export default function Withdraw() {
   const balances = useBalances();
   const profile = useProfile();
+  const limits = useLimits();
   const [step, setStep] = useState<Step>('amount');
   const [picked, setPicked] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
@@ -27,9 +28,14 @@ export default function Withdraw() {
   const key = useIdempotencyKey();
 
   const ccy = picked ?? primaryCurrency(balances.data);
-  const available = balances.data?.find((b) => b.currency === ccy)?.available ?? '0';
+  const inWallet = balances.data?.find((b) => b.currency === ccy)?.available ?? '0';
+  // Capped by the verification limits (the most one withdrawal can be now).
+  const allowed = limits.data?.currencies.find((l) => l.currency === ccy)?.availableNow;
+  const limited = allowed !== undefined && BigInt(allowed) < BigInt(inWallet);
+  const available = limited ? allowed! : inWallet;
   const minor = parseMajorInput(amount, ccy);
   const tooMuch = minor !== null && BigInt(minor) > BigInt(available);
+  const unverified = limits.data?.kycTier === 0;
 
   // A different amount or currency is a different intent: never reuse its key.
   useEffect(() => key.reset(), [ccy, minor, key]);
@@ -65,8 +71,12 @@ export default function Withdraw() {
         <Header title="Withdraw" mode="close" subtitle="To your bank account, through Paystack" />
         {step === 'done' && result ? (
           <Done initial={result} />
-        ) : balances.isPending ? (
+        ) : balances.isPending || limits.isPending ? (
           <Skeleton height={320} />
+        ) : unverified ? (
+          <Notice tone="warning">
+            Verify your identity to withdraw: open Verification in the Tally dashboard on the web and enter your BVN. Your sales stay safe in your balance.
+          </Notice>
         ) : step === 'amount' ? (
           <>
             <Card style={styles.account}>
@@ -114,7 +124,13 @@ export default function Withdraw() {
                 />
               </View>
               <Text variant="caption" color={tooMuch ? colors.criticalInk : colors.subtle} style={{ marginTop: 6 }}>
-                {tooMuch ? `More than your available ${formatMoney(available, ccy)}` : `Available: ${formatMoney(available, ccy)}`}
+                {tooMuch
+                  ? limited
+                    ? `Over your withdrawal limit: up to ${formatMoney(available, ccy)} now`
+                    : `More than your available ${formatMoney(available, ccy)}`
+                  : limited
+                    ? `Up to ${formatMoney(available, ccy)} now (your limit) · balance ${formatMoney(inWallet, ccy)}`
+                    : `Available: ${formatMoney(available, ccy)}`}
               </Text>
             </View>
 
@@ -144,7 +160,7 @@ export default function Withdraw() {
               <Line label="To" value={payoutAccountLabel(profile.data?.payoutAccount)} />
               <Line label="Fee" value="Free" />
               <Line label="Arrives" value="Usually within minutes" />
-              <Line label="Left available" value={formatMoney((BigInt(available) - BigInt(minor!)).toString(), ccy)} />
+              <Line label="Left available" value={formatMoney((BigInt(inWallet) - BigInt(minor!)).toString(), ccy)} />
             </Card>
             {error && <Notice tone="critical">{error}</Notice>}
             <Button title={bio ? 'Confirm with biometrics' : 'Confirm withdrawal'} icon={bio ? Fingerprint : undefined} onPress={confirm} loading={busy} />
@@ -195,6 +211,10 @@ function explain(err: unknown): string {
       return 'That’s more than your available balance.';
     case 'rate_limited':
       return 'You’ve made a lot of withdrawals in the last hour. Please try again later.';
+    case 'kyc_required':
+      return 'Verify your identity before withdrawing (Verification, in the Tally dashboard on the web).';
+    case 'withdrawal_limit_exceeded':
+      return err.message;
     default:
       return err.message;
   }

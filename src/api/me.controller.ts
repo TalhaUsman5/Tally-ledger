@@ -11,6 +11,7 @@ import { BooksService } from '../ledger/books.service.js';
 import { FxService } from '../marketplace/fx.service.js';
 import { ApprovalsService } from '../marketplace/approvals.service.js';
 import { PortalService } from '../marketplace/portal.service.js';
+import { KycService } from '../marketplace/kyc.service.js';
 import { PayoutAccountsService } from '../marketplace/payout-accounts.service.js';
 import { MACHINES } from '../marketplace/state-machines.js';
 import { type ApprovalRow, approvalView, payoutAccountView, quoteView, statusChangeView, withdrawalView } from '../marketplace/rows.js';
@@ -29,7 +30,9 @@ import {
   DecisionDto,
   MarkReadDto,
   RegisterDeviceDto,
+  RequestKycChangeDto,
   SetPayoutAccountDto,
+  VerifyBvnDto,
 } from './dto.js';
 import {
   ActivityPageResponse,
@@ -48,6 +51,8 @@ import {
   ApprovalResponse,
   AuditHeadResponse,
   AuditPageResponse,
+  KycTierResponse,
+  LimitsResponse,
   PayoutAccountStateResponse,
   SetPayoutAccountResponse,
   WebhookEventResponse,
@@ -78,7 +83,31 @@ export class MeController {
     @Inject(StatusHistoryService) private readonly statusHistory: StatusHistoryService,
     @Inject(PayoutAccountsService) private readonly payoutAccounts: PayoutAccountsService,
     @Inject(StepUpService) private readonly stepUp: StepUpService,
+    @Inject(KycService) private readonly kyc: KycService,
   ) {}
+
+  @Get('limits')
+  @ApiOperation({ summary: 'My verification level, withdrawal limits, and what’s left of them' })
+  @ApiOkResponse({ type: LimitsResponse })
+  limits(@CurrentUser() me: UserPrincipal): Promise<LimitsResponse> {
+    return this.kyc.limits(me.tenant.id, me.vendorId!);
+  }
+
+  @Post('kyc/bvn')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Verify my identity with my BVN (level 1)',
+    description:
+      'The BVN’s owner must be the holder of my checked payout bank account. Only the last four digits are kept. Three tries a day. ' +
+      '422 bvn_not_found, bvn_name_mismatch, checked_bank_account_required; 503 identity_checks_unavailable where no provider is set up.',
+  })
+  @ApiBody({ type: VerifyBvnDto })
+  @ApiOkResponse({ type: KycTierResponse })
+  async verifyBvn(@CurrentUser() me: UserPrincipal, @Body() body: VerifyBvnDto): Promise<KycTierResponse> {
+    // Each try is a paid lookup that reveals whose BVN a number is.
+    await this.limiter.hit({ key: `kyc-bvn:vendor:${me.vendorId}`, max: 3, windowSeconds: 86_400 });
+    return this.kyc.verifyBvn(me.tenant.id, me.vendorId!, body.bvn, `user:${me.userId}`);
+  }
 
   @Get()
   @ApiOperation({ summary: 'The signed-in vendor' })
@@ -276,6 +305,15 @@ export class OpsController {
     parseMinor(body.amount);
     const { vendorId, currency, amount, direction, memo } = body;
     return approvalView(await this.approvals.requestAdjustment(me.tenant, me.userId, { vendorId, currency, amount, direction }, memo, key));
+  }
+
+  @Post('kyc-changes')
+  @Idempotent()
+  @ApiOperation({ summary: "Ask to change a vendor's verification level. Nothing changes until another staff member approves it." })
+  @ApiBody({ type: RequestKycChangeDto })
+  @ApiCreatedResponse({ type: ApprovalResponse })
+  async requestKycChange(@CurrentUser() me: UserPrincipal, @Body() body: RequestKycChangeDto, @IdempotencyKey() key: string): Promise<ApprovalResponse> {
+    return approvalView(await this.approvals.requestKycChange(me.tenant, me.userId, { vendorId: body.vendorId, tier: body.tier }, body.memo, key));
   }
 
   @Get('approvals')

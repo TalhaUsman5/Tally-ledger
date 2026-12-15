@@ -194,6 +194,71 @@
         ]
       }
     },
+    "/v1/me/limits": {
+      "get": {
+        "operationId": "MeController_limits",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LimitsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "My verification level, withdrawal limits, and what’s left of them",
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
+    "/v1/me/kyc/bvn": {
+      "post": {
+        "description": "The BVN’s owner must be the holder of my checked payout bank account. Only the last four digits are kept. Three tries a day. 422 bvn_not_found, bvn_name_mismatch, checked_bank_account_required; 503 identity_checks_unavailable where no provider is set up.",
+        "operationId": "MeController_verifyBvn",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyBvnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycTierResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Verify my identity with my BVN (level 1)",
+        "tags": [
+          "me (vendor app)"
+        ]
+      }
+    },
     "/v1/me": {
       "get": {
         "operationId": "MeController_profile",
@@ -980,6 +1045,68 @@
         ]
       }
     },
+    "/v1/kyc/limits": {
+      "get": {
+        "operationId": "KycLimitsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimitsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The limits in force: this marketplace’s own where set, the defaults otherwise",
+        "tags": [
+          "kyc"
+        ]
+      },
+      "put": {
+        "operationId": "KycLimitsController_set",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetKycLimitDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantLimitsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set this marketplace’s limits for one level and currency (per withdrawal ≤ 24 hours ≤ 30 days). Audited.",
+        "tags": [
+          "kyc"
+        ]
+      }
+    },
     "/v1/banks": {
       "get": {
         "operationId": "BanksController_list",
@@ -1086,6 +1213,53 @@
           }
         ],
         "summary": "Ask for a manual change to a vendor's balance. Moves nothing until another staff member approves it.",
+        "tags": [
+          "ops (staff)"
+        ]
+      }
+    },
+    "/v1/ops/kyc-changes": {
+      "post": {
+        "operationId": "OpsController_requestKycChange",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Unique per logical operation (a UUID). Retrying with the same key never repeats the effect.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestKycChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ask to change a vendor's verification level. Nothing changes until another staff member approves it.",
         "tags": [
           "ops (staff)"
         ]
@@ -1508,6 +1682,89 @@
         "summary": "Withdrawals whose outcome is unknown or that have been in flight for over an hour",
         "tags": [
           "ops (staff)"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/limits": {
+      "get": {
+        "operationId": "VendorsController_limits",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LimitsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A vendor's verification level, withdrawal limits, and what's left of them",
+        "tags": [
+          "vendors"
+        ]
+      }
+    },
+    "/v1/vendors/{vendorId}/kyc": {
+      "put": {
+        "description": "0 can’t withdraw; 1 identity verified; 2 business verified. Audited, and the vendor is told.",
+        "operationId": "VendorsController_setKyc",
+        "parameters": [
+          {
+            "name": "vendorId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetKycTierDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycTierResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Set a vendor's verification level (the marketplace's own checks)",
+        "tags": [
+          "vendors"
         ]
       }
     },
@@ -2938,6 +3195,156 @@
           "role"
         ]
       },
+      "KycCheckSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "name_mismatch",
+              "not_found"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "outcome",
+          "at"
+        ]
+      },
+      "CurrencyLimitResponse": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "example": "NGN"
+          },
+          "perWithdrawal": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Most in one withdrawal; null: none set, so none allowed",
+            "nullable": true
+          },
+          "daily": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Most in any 24 hours",
+            "nullable": true
+          },
+          "monthly": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Most in any 30 days",
+            "nullable": true
+          },
+          "usedToday": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Withdrawn in the last 24 hours (failed and reversed ones don’t count)"
+          },
+          "usedThisMonth": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Withdrawn in the last 30 days"
+          },
+          "availableNow": {
+            "type": "string",
+            "example": "1250000",
+            "description": "The most one withdrawal could be right now"
+          }
+        },
+        "required": [
+          "currency",
+          "perWithdrawal",
+          "daily",
+          "monthly",
+          "usedToday",
+          "usedThisMonth",
+          "availableNow"
+        ]
+      },
+      "LimitsResponse": {
+        "type": "object",
+        "properties": {
+          "kycTier": {
+            "type": "number",
+            "enum": [
+              0,
+              1,
+              2
+            ],
+            "description": "0 not verified (no withdrawals), 1 identity verified, 2 business verified"
+          },
+          "tierName": {
+            "type": "string",
+            "example": "Identity verified"
+          },
+          "identityChecksAvailable": {
+            "type": "boolean",
+            "description": "Whether a BVN check can be run here (no provider in live mode yet)"
+          },
+          "lastCheck": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/KycCheckSummaryResponse"
+              }
+            ]
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyLimitResponse"
+            }
+          }
+        },
+        "required": [
+          "kycTier",
+          "tierName",
+          "identityChecksAvailable",
+          "lastCheck",
+          "currencies"
+        ]
+      },
+      "VerifyBvnDto": {
+        "type": "object",
+        "properties": {
+          "bvn": {
+            "type": "string",
+            "example": "22212345678",
+            "description": "11 digits. Only the last four are kept."
+          }
+        },
+        "required": [
+          "bvn"
+        ]
+      },
+      "KycTierResponse": {
+        "type": "object",
+        "properties": {
+          "kycTier": {
+            "type": "number",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          },
+          "tierName": {
+            "type": "string",
+            "example": "Identity verified"
+          }
+        },
+        "required": [
+          "kycTier",
+          "tierName"
+        ]
+      },
       "PayoutAccountResponse": {
         "type": "object",
         "properties": {
@@ -3030,6 +3437,15 @@
               }
             ]
           },
+          "kycTier": {
+            "type": "number",
+            "enum": [
+              0,
+              1,
+              2
+            ],
+            "description": "Verification level: 0 can’t withdraw, 1 identity verified, 2 business verified"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -3071,6 +3487,7 @@
           "name",
           "paystackRecipientCode",
           "payoutAccount",
+          "kycTier",
           "createdAt",
           "payoutHoldSeconds",
           "bankChangeHoldSeconds",
@@ -3968,6 +4385,108 @@
           "method"
         ]
       },
+      "TenantLimitResponse": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "number",
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "example": "NGN"
+          },
+          "perWithdrawal": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "daily": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "monthly": {
+            "type": "string",
+            "example": "1250000",
+            "description": "Integer amount in minor units"
+          },
+          "custom": {
+            "type": "boolean",
+            "description": "This marketplace’s own value (false: the default)"
+          }
+        },
+        "required": [
+          "tier",
+          "currency",
+          "perWithdrawal",
+          "daily",
+          "monthly",
+          "custom"
+        ]
+      },
+      "TenantLimitsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantLimitResponse"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "SetKycLimitDto": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "number",
+            "enum": [
+              1,
+              2
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "NGN",
+              "GHS",
+              "KES",
+              "ZAR",
+              "USD"
+            ],
+            "example": "NGN"
+          },
+          "perWithdrawal": {
+            "type": "string",
+            "example": "1050000",
+            "description": "Most in one withdrawal (minor units)"
+          },
+          "daily": {
+            "type": "string",
+            "example": "1050000",
+            "description": "Most in any 24 hours"
+          },
+          "monthly": {
+            "type": "string",
+            "example": "1050000",
+            "description": "Most in any 30 days"
+          }
+        },
+        "required": [
+          "tier",
+          "currency",
+          "perWithdrawal",
+          "daily",
+          "monthly"
+        ]
+      },
       "BankResponse": {
         "type": "object",
         "properties": {
@@ -4115,6 +4634,27 @@
           "direction"
         ]
       },
+      "KycChangeResponse": {
+        "type": "object",
+        "properties": {
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tier": {
+            "type": "number",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          }
+        },
+        "required": [
+          "vendorId",
+          "tier"
+        ]
+      },
       "ApprovalResponse": {
         "type": "object",
         "properties": {
@@ -4125,11 +4665,33 @@
           "kind": {
             "type": "string",
             "enum": [
-              "vendor_adjustment"
+              "vendor_adjustment",
+              "kyc_tier_change"
             ]
           },
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "adjustment": {
-            "$ref": "#/components/schemas/AdjustmentResponse"
+            "nullable": true,
+            "description": "For kind vendor_adjustment",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdjustmentResponse"
+              }
+            ]
+          },
+          "kycChange": {
+            "nullable": true,
+            "description": "For kind kyc_tier_change",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/KycChangeResponse"
+              }
+            ]
           },
           "memo": {
             "type": "string"
@@ -4179,7 +4741,9 @@
         "required": [
           "id",
           "kind",
+          "vendorId",
           "adjustment",
+          "kycChange",
           "memo",
           "status",
           "requestedBy",
@@ -4189,6 +4753,33 @@
           "decidedAt",
           "decisionNote",
           "journalId"
+        ]
+      },
+      "RequestKycChangeDto": {
+        "type": "object",
+        "properties": {
+          "vendorId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tier": {
+            "type": "number",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          },
+          "memo": {
+            "type": "string",
+            "example": "CAC certificate RC1234567 checked against the registry",
+            "description": "Why: kept with the request and the audit trail"
+          }
+        },
+        "required": [
+          "vendorId",
+          "tier",
+          "memo"
         ]
       },
       "ApprovalListResponse": {
@@ -4500,6 +5091,28 @@
           "openExceptions"
         ]
       },
+      "SetKycTierDto": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "number",
+            "enum": [
+              0,
+              1,
+              2
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "example": "CAC certificate RC1234567 checked",
+            "description": "Why: kept in the audit trail"
+          }
+        },
+        "required": [
+          "tier",
+          "reason"
+        ]
+      },
       "CreateVendorDto": {
         "type": "object",
         "properties": {
@@ -4511,6 +5124,15 @@
             "type": "string",
             "example": "RCP_1a2b3c4d5e",
             "description": "Paystack transfer recipient code"
+          },
+          "kycTier": {
+            "type": "number",
+            "enum": [
+              0,
+              1,
+              2
+            ],
+            "description": "For a marketplace that verifies sellers itself: how far it has (1 identity, 2 business). Defaults to 0, which can’t withdraw."
           }
         },
         "required": [

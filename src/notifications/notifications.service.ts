@@ -8,7 +8,7 @@ export interface OutboxRow {
   id: bigint;
   tenant_id: string;
   topic: string;
-  payload: { journalId?: string; kind?: string; vendorId?: string; payoutAccountId?: string; userId?: string; change?: string };
+  payload: { journalId?: string; kind?: string; vendorId?: string; payoutAccountId?: string; userId?: string; change?: string; from?: number; to?: number };
 }
 
 interface Draft {
@@ -62,6 +62,8 @@ export class NotificationsService {
       drafts = await this.draft(sql, row.tenant_id, row.payload.journalId);
     } else if (row.topic === 'vendor.payout_account_changed' && row.payload.payoutAccountId) {
       drafts = await this.draftBankChange(sql, row.tenant_id, row.payload.payoutAccountId);
+    } else if (row.topic === 'vendor.kyc_tier_changed' && row.payload.vendorId && row.payload.to !== undefined) {
+      drafts = [draftKycChange(row.payload.vendorId, row.payload.from ?? 0, row.payload.to)];
     }
     let created = 0;
     for (const d of drafts) {
@@ -331,4 +333,20 @@ export class NotificationsService {
 
 function pick(obj: Record<string, unknown>, keys: string[]): Record<string, unknown> {
   return Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]));
+}
+
+const LEVEL_TEXT: Record<number, string> = {
+  0: 'Withdrawals are paused until you’re verified again.',
+  1: 'Your identity is verified. You can withdraw up to your level 1 limits.',
+  2: 'Your business is verified. Your withdrawal limits are now the highest your marketplace offers.',
+};
+
+function draftKycChange(vendorId: string, from: number, to: number): Draft {
+  return {
+    vendorId,
+    kind: 'kyc_tier_changed',
+    title: to > from ? `Verification level ${to}` : `Verification level lowered to ${to}`,
+    body: LEVEL_TEXT[to] ?? `Your verification level is now ${to}.`,
+    data: { from, to, screen: 'withdraw' },
+  };
 }

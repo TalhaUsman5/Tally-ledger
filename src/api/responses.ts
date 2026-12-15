@@ -78,6 +78,7 @@ export class VendorProfileResponse {
   @ApiProperty() name!: string;
   @ApiProperty({ type: String, nullable: true, description: 'The active payout account’s recipient code' }) paystackRecipientCode!: string | null;
   @ApiProperty({ type: PayoutAccountResponse, nullable: true }) payoutAccount!: PayoutAccountResponse | null;
+  @ApiProperty({ enum: [0, 1, 2], description: 'Verification level: 0 can’t withdraw, 1 identity verified, 2 business verified' }) kycTier!: number;
   @ApiProperty(ISO) createdAt!: string;
   @ApiProperty() payoutHoldSeconds!: number;
   @ApiProperty({ description: 'How long withdrawals wait after the payout bank account changes' }) bankChangeHoldSeconds!: number;
@@ -260,10 +261,17 @@ export class AdjustmentResponse {
   @ApiProperty({ enum: ['credit', 'debit'] }) direction!: string;
 }
 
+export class KycChangeResponse {
+  @ApiProperty(UUID) vendorId!: string;
+  @ApiProperty({ enum: [0, 1, 2] }) tier!: number;
+}
+
 export class ApprovalResponse {
   @ApiProperty(UUID) id!: string;
-  @ApiProperty({ enum: ['vendor_adjustment'] }) kind!: string;
-  @ApiProperty({ type: AdjustmentResponse }) adjustment!: AdjustmentResponse;
+  @ApiProperty({ enum: ['vendor_adjustment', 'kyc_tier_change'] }) kind!: string;
+  @ApiProperty(UUID) vendorId!: string;
+  @ApiProperty({ type: AdjustmentResponse, nullable: true, description: 'For kind vendor_adjustment' }) adjustment!: AdjustmentResponse | null;
+  @ApiProperty({ type: KycChangeResponse, nullable: true, description: 'For kind kyc_tier_change' }) kycChange!: KycChangeResponse | null;
   @ApiProperty() memo!: string;
   @ApiProperty({ enum: Object.keys(MACHINES.approval_request.next) }) status!: string;
   @ApiProperty(UUID) requestedBy!: string;
@@ -366,4 +374,45 @@ export class StepUpResponse {
   @ApiProperty({ description: 'Send as the X-Step-Up-Token header. Works once, for the purpose asked for.' }) token!: string;
   @ApiProperty(ISO) expiresAt!: string;
   @ApiProperty({ enum: ['totp', 'recovery_code'] }) method!: 'totp' | 'recovery_code';
+}
+
+export class CurrencyLimitResponse {
+  @ApiProperty({ example: 'NGN' }) currency!: string;
+  @ApiProperty({ ...MONEY, nullable: true, description: 'Most in one withdrawal; null: none set, so none allowed' }) perWithdrawal!: string | null;
+  @ApiProperty({ ...MONEY, nullable: true, description: 'Most in any 24 hours' }) daily!: string | null;
+  @ApiProperty({ ...MONEY, nullable: true, description: 'Most in any 30 days' }) monthly!: string | null;
+  @ApiProperty({ ...MONEY, description: 'Withdrawn in the last 24 hours (failed and reversed ones don’t count)' }) usedToday!: string;
+  @ApiProperty({ ...MONEY, description: 'Withdrawn in the last 30 days' }) usedThisMonth!: string;
+  @ApiProperty({ ...MONEY, description: 'The most one withdrawal could be right now' }) availableNow!: string;
+}
+
+export class KycCheckSummaryResponse {
+  @ApiProperty({ enum: ['verified', 'name_mismatch', 'not_found'] }) outcome!: string;
+  @ApiProperty(ISO) at!: string;
+}
+
+export class LimitsResponse {
+  @ApiProperty({ enum: [0, 1, 2], description: '0 not verified (no withdrawals), 1 identity verified, 2 business verified' }) kycTier!: number;
+  @ApiProperty({ example: 'Identity verified' }) tierName!: string;
+  @ApiProperty({ description: 'Whether a BVN check can be run here (no provider in live mode yet)' }) identityChecksAvailable!: boolean;
+  @ApiProperty({ type: KycCheckSummaryResponse, nullable: true }) lastCheck!: KycCheckSummaryResponse | null;
+  @ApiProperty({ type: [CurrencyLimitResponse] }) currencies!: CurrencyLimitResponse[];
+}
+
+export class KycTierResponse {
+  @ApiProperty({ enum: [0, 1, 2] }) kycTier!: number;
+  @ApiProperty({ example: 'Identity verified' }) tierName!: string;
+}
+
+export class TenantLimitResponse {
+  @ApiProperty({ enum: [1, 2] }) tier!: number;
+  @ApiProperty({ example: 'NGN' }) currency!: string;
+  @ApiProperty(MONEY) perWithdrawal!: string;
+  @ApiProperty(MONEY) daily!: string;
+  @ApiProperty(MONEY) monthly!: string;
+  @ApiProperty({ description: 'This marketplace’s own value (false: the default)' }) custom!: boolean;
+}
+
+export class TenantLimitsResponse {
+  @ApiProperty({ type: [TenantLimitResponse] }) data!: TenantLimitResponse[];
 }

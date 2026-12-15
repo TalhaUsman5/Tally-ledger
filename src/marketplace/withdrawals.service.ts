@@ -16,6 +16,7 @@ import {
 } from '../payments/provider.js';
 import { recordReconException } from '../recon/exceptions.js';
 import type { PayoutAccountRow, WithdrawalRow, WithdrawalStatus } from './rows.js';
+import { KycService } from './kyc.service.js';
 import { VendorsService } from './vendors.service.js';
 
 const IN_FLIGHT: WithdrawalStatus[] = ['funds_held', 'transfer_pending', 'unknown'];
@@ -43,6 +44,7 @@ export class WithdrawalsService {
     @Inject(VendorsService) private readonly vendors: VendorsService,
     @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(KycService) private readonly kyc: KycService,
   ) {}
 
   async create(
@@ -60,6 +62,10 @@ export class WithdrawalsService {
       );
       if (existing) return existing;
       await this.vendors.get(sql, tenant.id, vendorId);
+      // One withdrawal at a time per vendor, so two can't each fit under a limit
+      // they break together. Taken before the payout account, in the same order
+      // a bank change takes them (no deadlock).
+      await sql.one(`SELECT id FROM vendors WHERE id = $1 FOR NO KEY UPDATE`, [vendorId]);
       // FOR SHARE: the account can't be replaced while this withdrawal is being made.
       const account = await sql.maybeOne<PayoutAccountRow & { on_hold: boolean }>(
         `SELECT *, usable_from > now() AS on_hold FROM payout_accounts WHERE vendor_id = $1 AND status = 'active' FOR SHARE`,
@@ -74,6 +80,8 @@ export class WithdrawalsService {
           { usableFrom: account.usable_from.toISOString() },
         );
       }
+      // Verification level and limits (the withdrawals_limits trigger checks again).
+      await this.kyc.assertCanWithdraw(sql, vendorId, input.currency, input.amount);
       const id = randomUUID();
       const available = await this.accounts.ensure(sql, tenant.id, vendorAvailableAccount(vendorId), input.currency);
       const clearing = await this.accounts.ensure(sql, tenant.id, SystemAccounts.withdrawalsClearing, input.currency);

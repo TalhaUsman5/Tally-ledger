@@ -21,7 +21,13 @@ export class PortalService {
        WHERE v.tenant_id = $1 ORDER BY v.created_at, v.name`,
       [tenantId],
     );
-    return rows.map((v) => ({ id: v.id, name: v.name, paystackRecipientCode: v.recipient_code, createdAt: v.created_at.toISOString() }));
+    return rows.map((v) => ({
+      id: v.id,
+      name: v.name,
+      paystackRecipientCode: v.recipient_code,
+      kycTier: v.kyc_tier,
+      createdAt: v.created_at.toISOString(),
+    }));
   }
 
   async vendor(tenantId: string, vendorId: string) {
@@ -46,6 +52,7 @@ export class PortalService {
       bankChangeHoldSeconds: v.bank_change_hold_seconds,
       commissionBps: v.commission_bps,
       sandbox: v.sandbox,
+      kycTier: v.kyc_tier,
     };
   }
 

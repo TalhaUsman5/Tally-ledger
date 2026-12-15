@@ -5,6 +5,7 @@ import { type AppConfig, CONFIG } from './config.js';
 import { CoreModule } from './core.module.js';
 import { JobsService } from './jobs/jobs.service.js';
 import { ApprovalsService } from './marketplace/approvals.service.js';
+import { KycService } from './marketplace/kyc.service.js';
 import { OrdersService } from './marketplace/orders.service.js';
 import { PayoutsService } from './marketplace/payouts.service.js';
 import { RefundsService } from './marketplace/refunds.service.js';
@@ -18,6 +19,7 @@ import { WebhooksService } from './webhooks/webhooks.service.js';
 const services = [
   AuditService,
   ApprovalsService,
+  KycService,
   VendorsService,
   OrdersService,
   RefundsService,

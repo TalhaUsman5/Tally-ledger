@@ -70,7 +70,8 @@ try {
         const created: { id: string; plan: VendorPlan }[] = [];
         for (const p of VENDORS) {
           const v = await sql.one<{ id: string }>(
-            `INSERT INTO vendors (tenant_id, name, created_at) VALUES ($1, $2, now() - interval '190 days') RETURNING id`,
+            // Level 1 (identity verified), like the vendors that were there before levels existed.
+            `INSERT INTO vendors (tenant_id, name, created_at, kyc_tier) VALUES ($1, $2, now() - interval '190 days', 1) RETURNING id`,
             [tenant.id, p.name],
           );
           created.push({ id: v.id, plan: p });

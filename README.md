@@ -109,6 +109,11 @@ All amounts are **integer strings in minor units** (`"2500000"` = ₦25,000.00).
 | GET/PUT | `/v1/vendors/:id/payout-account`, `/v1/me/payout-account` | A vendor's payout bank account, checked with the bank; a change starts a 24-hour hold. People also need a step-up token (`X-Step-Up-Token`) |
 | GET/POST/DELETE | `/v1/security`, `/v1/security/authenticator`, `/v1/security/authenticator/confirm`, `/v1/security/recovery-codes` | Set up an authenticator app (TOTP) and recovery codes |
 | POST | `/v1/security/step-up` | Swap a fresh code for a 5-minute, single-use token for one action |
+| GET | `/v1/me/limits`, `/v1/vendors/:id/limits` | Verification level, withdrawal limits and what's left of them |
+| POST | `/v1/me/kyc/bvn` | Level 1: verify identity with a BVN that matches the payout account's name |
+| PUT | `/v1/vendors/:id/kyc` | The marketplace sets a vendor's level (its own checks) |
+| POST | `/v1/ops/kyc-changes` | Staff ask to change a level; another staff member approves |
+| GET/PUT | `/v1/kyc/limits` | Withdrawal limits per level and currency (defaults, or the marketplace's own) |
 | GET/POST | `/v1/banks`, `/v1/banks/resolve` | Banks, and who holds an account (shown before saving it) |
 | GET | `/v1/vendors/:id/balances` | Available and pending per currency |
 | POST | `/v1/orders` | Create order and Paystack checkout |

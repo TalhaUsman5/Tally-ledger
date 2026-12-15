@@ -6,6 +6,7 @@ export interface VendorRow {
   id: string;
   tenant_id: string;
   name: string;
+  kyc_tier: number;
   created_at: Date;
 }
 
@@ -205,7 +206,12 @@ export function approvalView(r: ApprovalRow) {
   return {
     id: r.id,
     kind: r.kind,
-    adjustment: { vendorId: r.payload.vendorId, currency: r.payload.currency, amount: r.payload.amount, direction: r.payload.direction },
+    vendorId: r.payload.vendorId,
+    adjustment:
+      r.kind === 'vendor_adjustment'
+        ? { vendorId: r.payload.vendorId, currency: r.payload.currency, amount: r.payload.amount, direction: r.payload.direction }
+        : null,
+    kycChange: r.kind === 'kyc_tier_change' ? { vendorId: r.payload.vendorId, tier: r.payload.tier } : null,
     memo: r.memo,
     status: r.status,
     requestedBy: r.requested_by,
@@ -227,11 +233,18 @@ export interface AdjustmentPayload {
   direction: 'credit' | 'debit';
 }
 
-export interface ApprovalRow {
+/** A staff request to change a vendor's verification level. */
+export interface KycChangePayload {
+  vendorId: string;
+  tier: 0 | 1 | 2;
+}
+
+export type ApprovalRow = ApprovalBase &
+  ({ kind: 'vendor_adjustment'; payload: AdjustmentPayload } | { kind: 'kyc_tier_change'; payload: KycChangePayload });
+
+interface ApprovalBase {
   id: string;
   tenant_id: string;
-  kind: 'vendor_adjustment';
-  payload: AdjustmentPayload;
   memo: string;
   status: 'pending' | 'approved' | 'rejected' | 'expired';
   requested_by: string;

@@ -146,6 +146,7 @@ type Schemas = components['schemas'];
 
 export type Profile = Schemas['VendorProfileResponse'];
 export type PayoutAccount = Schemas['PayoutAccountResponse'];
+export type Limits = Schemas['LimitsResponse'];
 
 /** One line for where the money goes, e.g. "Zenith Bank ••••7891". */
 export function payoutAccountLabel(a: PayoutAccount | null | undefined): string {

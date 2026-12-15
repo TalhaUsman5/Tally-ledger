@@ -34,6 +34,14 @@ export class CreateVendorDto {
   @IsOptional()
   @Matches(/^RCP_[A-Za-z0-9]+$/)
   paystackRecipientCode?: string;
+
+  @ApiPropertyOptional({
+    enum: [0, 1, 2],
+    description: 'For a marketplace that verifies sellers itself: how far it has (1 identity, 2 business). Defaults to 0, which can’t withdraw.',
+  })
+  @IsOptional()
+  @IsIn([0, 1, 2])
+  kycTier?: 0 | 1 | 2;
 }
 
 export class CreateOrderDto {
@@ -309,4 +317,58 @@ export class StepUpDto {
   @IsString()
   @Length(6, 20)
   code: string;
+}
+
+export class VerifyBvnDto {
+  @ApiProperty({ example: '22212345678', description: '11 digits. Only the last four are kept.' })
+  @Matches(/^\d{11}$/, { message: 'A BVN is 11 digits' })
+  bvn: string;
+}
+
+export class SetKycTierDto {
+  @ApiProperty({ enum: [0, 1, 2] })
+  @IsIn([0, 1, 2])
+  tier: 0 | 1 | 2;
+
+  @ApiProperty({ example: 'CAC certificate RC1234567 checked', description: 'Why: kept in the audit trail' })
+  @IsString()
+  @Length(5, 500)
+  reason: string;
+}
+
+export class RequestKycChangeDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  vendorId: string;
+
+  @ApiProperty({ enum: [0, 1, 2] })
+  @IsIn([0, 1, 2])
+  tier: 0 | 1 | 2;
+
+  @ApiProperty({ example: 'CAC certificate RC1234567 checked against the registry', description: 'Why: kept with the request and the audit trail' })
+  @IsString()
+  @Length(5, 500)
+  memo: string;
+}
+
+export class SetKycLimitDto {
+  @ApiProperty({ enum: [1, 2] })
+  @IsIn([1, 2])
+  tier: 1 | 2;
+
+  @ApiProperty(CURRENCY_DOC)
+  @IsIn(SUPPORTED_CURRENCIES)
+  currency: Currency;
+
+  @ApiProperty({ ...AMOUNT_DOC, description: 'Most in one withdrawal (minor units)' })
+  @Matches(MINOR_AMOUNT_PATTERN, amountMessage)
+  perWithdrawal: string;
+
+  @ApiProperty({ ...AMOUNT_DOC, description: 'Most in any 24 hours' })
+  @Matches(MINOR_AMOUNT_PATTERN, amountMessage)
+  daily: string;
+
+  @ApiProperty({ ...AMOUNT_DOC, description: 'Most in any 30 days' })
+  @Matches(MINOR_AMOUNT_PATTERN, amountMessage)
+  monthly: string;
 }

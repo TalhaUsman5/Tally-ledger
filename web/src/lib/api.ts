@@ -118,6 +118,8 @@ export type SecurityState = Schemas['SecurityStateResponse'];
 export type AuthenticatorSetup = Schemas['AuthenticatorSetupResponse'];
 export type RecoveryCodes = Schemas['RecoveryCodesResponse'];
 export type StepUp = Schemas['StepUpResponse'];
+export type Limits = Schemas['LimitsResponse'];
+export type CurrencyLimit = Schemas['CurrencyLimitResponse'];
 
 // ---- Typed reads ------------------------------------------------------------
 
@@ -137,6 +139,7 @@ export const me = {
   payoutAccount: () => asVendor.get<Schemas['PayoutAccountStateResponse']>('/v1/me/payout-account'),
   banks: () => asVendor.get<Schemas['BankListResponse']>('/v1/banks'),
   security: () => asVendor.get<SecurityState>('/v1/security'),
+  limits: () => asVendor.get<Limits>('/v1/me/limits'),
 };
 
 export const platform = {

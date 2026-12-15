@@ -1,6 +1,6 @@
 import { Body, Controller, DefaultValuePipe, Get, HttpCode, Inject, Param, ParseIntPipe, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import { OrderResponse, PayoutAccountStateResponse, SetPayoutAccountResponse, StatusHistoryResponse } from './responses.js';
+import { KycTierResponse, LimitsResponse, OrderResponse, PayoutAccountStateResponse, SetPayoutAccountResponse, StatusHistoryResponse } from './responses.js';
 import { Errors } from '../common/errors.js';
 import { CurrentTenant, Idempotent, IdempotencyKey, type Tenant } from '../common/http.js';
 import { isCurrency, parseMinor } from '../common/money.js';
@@ -9,6 +9,7 @@ import { FxService } from '../marketplace/fx.service.js';
 import { OrdersService } from '../marketplace/orders.service.js';
 import { PortalService } from '../marketplace/portal.service.js';
 import { RefundsService } from '../marketplace/refunds.service.js';
+import { KycService, TIER_NAMES } from '../marketplace/kyc.service.js';
 import { PayoutAccountsService } from '../marketplace/payout-accounts.service.js';
 import { orderView, payoutAccountView, quoteView, refundView, statusChangeView, withdrawalView } from '../marketplace/rows.js';
 import type { Entity } from '../marketplace/state-machines.js';
@@ -22,6 +23,7 @@ import {
   CreateRefundDto,
   CreateVendorDto,
   CreateWithdrawalDto,
+  SetKycTierDto,
   SetPayoutAccountDto,
 } from './dto.js';
 
@@ -38,7 +40,27 @@ export class VendorsController {
     @Inject(FxService) private readonly fx: FxService,
     @Inject(PortalService) private readonly portal: PortalService,
     @Inject(PayoutAccountsService) private readonly payoutAccounts: PayoutAccountsService,
+    @Inject(KycService) private readonly kyc: KycService,
   ) {}
+
+  @Get(':vendorId/limits')
+  @ApiOperation({ summary: "A vendor's verification level, withdrawal limits, and what's left of them" })
+  @ApiOkResponse({ type: LimitsResponse })
+  limits(@CurrentTenant() tenant: Tenant, @Param('vendorId', uuid) vendorId: string): Promise<LimitsResponse> {
+    return this.kyc.limits(tenant.id, vendorId);
+  }
+
+  @Put(':vendorId/kyc')
+  @ApiOperation({
+    summary: "Set a vendor's verification level (the marketplace's own checks)",
+    description: '0 can’t withdraw; 1 identity verified; 2 business verified. Audited, and the vendor is told.',
+  })
+  @ApiBody({ type: SetKycTierDto })
+  @ApiOkResponse({ type: KycTierResponse })
+  async setKyc(@CurrentTenant() tenant: Tenant, @Param('vendorId', uuid) vendorId: string, @Body() body: SetKycTierDto): Promise<KycTierResponse> {
+    const { to } = await this.db.tx((sql) => this.kyc.setTier(sql, tenant.id, vendorId, body.tier, 'service', body.reason), { tenantId: tenant.id });
+    return { kycTier: to, tierName: TIER_NAMES[to] };
+  }
 
   @Get(':vendorId/payout-account')
   @ApiOperation({ summary: "Where a vendor's withdrawals go" })
@@ -133,7 +155,7 @@ export class VendorsController {
   @ApiBody({ type: CreateVendorDto })
   async create(@CurrentTenant() tenant: Tenant, @Body() body: CreateVendorDto) {
     const v = await this.vendors.create(tenant.id, body);
-    return { id: v.id, name: v.name, paystackRecipientCode: body.paystackRecipientCode ?? null };
+    return { id: v.id, name: v.name, paystackRecipientCode: body.paystackRecipientCode ?? null, kycTier: v.kyc_tier };
   }
 
   @Get(':vendorId/balances')
